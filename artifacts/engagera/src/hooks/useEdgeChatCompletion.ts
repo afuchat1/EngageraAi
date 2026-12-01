@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { apiUrl, getAccessToken, getGuestSessionId } from "@/lib/engagera";
+import { aiApiUrl, getAccessToken, getGuestSessionId } from "@/lib/engagera";
 
 export type ContentPart =
   | { type: "text"; text: string }
@@ -63,7 +63,7 @@ export interface ChatResponse {
   weatherInfo?: WeatherInfo;
 }
 
-const CHAT_API_URL = apiUrl("/ai/chat");
+const CHAT_API_URL = aiApiUrl("/chat");
 const REQUEST_TIMEOUT_MS = 60_000;
 
 async function buildHeaders(): Promise<Record<string, string>> {

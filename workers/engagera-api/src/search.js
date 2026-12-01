@@ -1,0 +1,322 @@
+import { json, requireAuthenticatedUser } from "./platform.js";
+
+const USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+const FETCH_TIMEOUT_MS = 6_000;
+
+function decodeEntities(value) {
+  return value
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
+}
+
+function stripTags(value) {
+  return decodeEntities(
+    value
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
+}
+
+function hostOf(value) {
+  try {
+    return new URL(value).hostname;
+  } catch {
+    return "";
+  }
+}
+
+function faviconFor(value) {
+  const host = hostOf(value);
+  return host ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64` : "";
+}
+
+async function fetchText(url, headers = {}) {
+  try {
+    const response = await fetch(url, {
+      headers: { "User-Agent": USER_AGENT, ...headers },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      redirect: "follow",
+    });
+    if (!response.ok) return null;
+    return (await response.text()).slice(0, 1_500_000);
+  } catch {
+    return null;
+  }
+}
+
+export function looksLikeDomain(input) {
+  const value = input.trim();
+  if (!value || /\s/.test(value)) return null;
+  const stripped = value.replace(/^https?:\/\//i, "");
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/[^\s]*)?$/i.test(stripped)) return null;
+  return /^https?:\/\//i.test(value) ? value : `https://${value}`;
+}
+
+async function probeDomain(input) {
+  const name = input.trim().toLowerCase();
+  if (
+    name.length < 2 ||
+    name.length > 63 ||
+    /[\s./\\@?#%]/.test(name) ||
+    !/^[a-z0-9-]+$/.test(name)
+  ) return null;
+
+  const candidates = [
+    `https://${name}.com`,
+    `https://www.${name}.com`,
+    `https://${name}.io`,
+    `https://${name}.org`,
+    `https://${name}.co`,
+    `https://${name}.net`,
+    `https://${name}.app`,
+    `https://${name}.ai`,
+  ];
+  const results = await Promise.allSettled(candidates.map(async (candidate) => {
+    const response = await fetch(candidate, {
+      method: "HEAD",
+      headers: { "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(3_000),
+      redirect: "follow",
+    });
+    return response.status < 500 ? (response.url || candidate) : null;
+  }));
+  return results.find((result) => result.status === "fulfilled" && result.value)?.value ?? null;
+}
+
+async function fetchSuggestions(query) {
+  if (query.length < 2) return [];
+  try {
+    const response = await fetch(
+      `https://duckduckgo.com/ac/?q=${encodeURIComponent(query)}&type=list`,
+      {
+        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      },
+    );
+    if (!response.ok) return [];
+    const data = await response.json();
+    if (Array.isArray(data) && Array.isArray(data[1])) return data[1].filter(Boolean).slice(0, 8);
+    if (Array.isArray(data)) return data.map((item) => item?.phrase).filter(Boolean).slice(0, 8);
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+function resolveSearchHref(href) {
+  try {
+    if (href.includes("uddg=")) {
+      const query = href.startsWith("http") ? new URL(href).search : `?${href.split("?")[1] ?? ""}`;
+      const value = new URLSearchParams(query).get("uddg");
+      return value ? decodeURIComponent(value) : null;
+    }
+    return href.startsWith("http") ? href : `https:${href}`;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWebResults(query, limit = 12) {
+  const html = await fetchText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`);
+  if (!html) return [];
+  const titles = [];
+  const titleRe = /<a[^>]+class="result__a"[^>]+href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g;
+  let match;
+  while ((match = titleRe.exec(html)) !== null && titles.length < limit) {
+    const url = resolveSearchHref(decodeEntities(match[1]));
+    if (url) titles.push({ url, title: stripTags(match[2]) });
+  }
+  const snippets = [];
+  const snippetRe = /<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
+  while ((match = snippetRe.exec(html)) !== null) snippets.push(stripTags(match[1]));
+  return titles.map((item, index) => ({
+    ...item,
+    description: snippets[index] ?? "",
+    age: null,
+    favicon: faviconFor(item.url),
+    thumbnail: null,
+  }));
+}
+
+async function fetchImageResults(query, limit = 24) {
+  const html = await fetchText(
+    `https://www.bing.com/images/search?q=${encodeURIComponent(query)}&form=HDRSC2&first=1&mkt=en-US`,
+    {
+      "Accept-Language": "en-US,en;q=0.9",
+      Cookie: "SRCHHPGUSR=SRCHLANG=en&NRSLT=-1&VIRDSVN=1; domain=.bing.com",
+    },
+  );
+  if (!html) return [];
+  const out = [];
+  const seen = new Set();
+  const cardRe = /class="iusc"[^>]*\sm="([^"]+)"/g;
+  let match;
+  while ((match = cardRe.exec(html)) !== null && out.length < limit) {
+    try {
+      const data = JSON.parse(decodeEntities(match[1]));
+      if (typeof data.murl !== "string" || !data.murl || seen.has(data.murl)) continue;
+      seen.add(data.murl);
+      out.push({
+        title: typeof data.t === "string" ? data.t : query,
+        pageUrl: typeof data.purl === "string" ? data.purl : data.murl,
+        src: data.murl,
+        thumbnail: typeof data.turl === "string" ? data.turl : data.murl,
+        ...(typeof data.ow === "number" ? { width: data.ow } : {}),
+        ...(typeof data.oh === "number" ? { height: data.oh } : {}),
+        source: hostOf(typeof data.purl === "string" ? data.purl : data.murl),
+      });
+    } catch {
+      continue;
+    }
+  }
+  return out;
+}
+
+function collectVideoRenderers(node, out, limit) {
+  if (!node || out.length >= limit) return;
+  if (Array.isArray(node)) {
+    for (const item of node) collectVideoRenderers(item, out, limit);
+    return;
+  }
+  if (typeof node === "object") {
+    if (node.videoRenderer) out.push(node.videoRenderer);
+    for (const value of Object.values(node)) {
+      if (out.length >= limit) break;
+      collectVideoRenderers(value, out, limit);
+    }
+  }
+}
+
+async function fetchVideoResults(query, limit = 12) {
+  const html = await fetchText(
+    `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
+    { "Accept-Language": "en-US,en;q=0.9" },
+  );
+  const initialData = html?.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/)?.[1];
+  if (!initialData) return [];
+  try {
+    const renderers = [];
+    collectVideoRenderers(JSON.parse(initialData), renderers, limit * 2);
+    const out = [];
+    for (const renderer of renderers) {
+      if (typeof renderer.videoId !== "string") continue;
+      const title = renderer.title?.runs?.[0]?.text ?? renderer.title?.simpleText ?? query;
+      const thumbnails = renderer.thumbnail?.thumbnails ?? [];
+      const owner = renderer.longBylineText?.runs?.[0]?.text ?? "YouTube";
+      out.push({
+        title,
+        url: `https://www.youtube.com/watch?v=${renderer.videoId}`,
+        thumbnail: thumbnails.at(-1)?.url ?? `https://i.ytimg.com/vi/${renderer.videoId}/hqdefault.jpg`,
+        duration: renderer.lengthText?.simpleText ?? null,
+        publisher: owner,
+        age: renderer.publishedTimeText?.simpleText ?? null,
+        description: renderer.detailedMetadataSnippets?.[0]?.snippetText?.runs?.map((run) => run.text).join("") ?? "",
+      });
+      if (out.length >= limit) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function parseRssFeed(xml, defaultSource) {
+  const items = [];
+  const itemRe = /<item[^>]*>([\s\S]*?)<\/item>/gi;
+  let match;
+  while ((match = itemRe.exec(xml)) !== null) {
+    const block = match[1];
+    const field = (tag) => {
+      const raw = block.match(new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/${tag}>`, "i"))?.[1] ?? "";
+      return decodeEntities(raw.replace(/<[^>]*>/g, "")).trim();
+    };
+    const title = field("title");
+    const description = field("description");
+    const url = block.match(/<link>([^<]+)<\/link>/i)?.[1]?.trim() ?? "";
+    const source = block.match(/<source[^>]*>([^<]+)<\/source>/i)?.[1];
+    const image = block.match(/<media:thumbnail[^>]+url=["']([^"']+)["']/i)?.[1]
+      ?? block.match(/<enclosure[^>]+url=["']([^"']+)["']/i)?.[1]
+      ?? null;
+    const date = field("pubDate");
+    if (title && url) items.push({
+      title,
+      url,
+      description: stripTags(description).slice(0, 200),
+      thumbnail: image,
+      source: source ? decodeEntities(source) : defaultSource,
+      age: date || null,
+    });
+  }
+  return items;
+}
+
+async function fetchNewsResults(query, limit = 15) {
+  const feeds = [
+    ["Bing News", `https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=RSS`],
+    ["Google News", `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`],
+  ];
+  const lists = await Promise.all(feeds.map(async ([source, url]) => {
+    const xml = await fetchText(url, { Accept: "application/rss+xml, application/xml, text/xml, */*" });
+    return xml ? parseRssFeed(xml, source) : [];
+  }));
+  const seen = new Set();
+  return lists.flat()
+    .filter((item) => {
+      const key = item.title.slice(0, 40).toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, limit);
+}
+
+async function fetchFinanceResults(query) {
+  const [web, news] = await Promise.all([
+    fetchWebResults(`${query} stock price market`, 8),
+    fetchNewsResults(`${query} stock`, 6),
+  ]);
+  return [
+    ...news.map((item) => ({ ...item, kind: "news" })),
+    ...web.map((item) => ({
+      kind: "web",
+      title: item.title,
+      url: item.url,
+      description: item.description,
+      thumbnail: item.thumbnail,
+      source: hostOf(item.url),
+      age: item.age,
+    })),
+  ];
+}
+
+export async function handleSearchRoute(request, env, url) {
+  if (request.method !== "GET") return json(request, { error: "Method not allowed" }, 405);
+  const auth = await requireAuthenticatedUser(request, env);
+  if (auth.response) return auth.response;
+
+  const type = url.searchParams.get("type") || "web";
+  const query = (url.searchParams.get("q") || "").trim().slice(0, 200);
+  if (type === "resolve") return json(request, { domainUrl: looksLikeDomain(query) });
+  if (type === "probe") return json(request, { url: query ? await probeDomain(query) : null });
+  if (type !== "suggest" && !query) return json(request, { error: "Missing q" }, 400);
+
+  try {
+    if (type === "suggest") return json(request, { suggestions: await fetchSuggestions(query) });
+    if (type === "images") return json(request, { results: await fetchImageResults(query) });
+    if (type === "videos") return json(request, { results: await fetchVideoResults(query) });
+    if (type === "news") return json(request, { results: await fetchNewsResults(query) });
+    if (type === "finance") return json(request, { results: await fetchFinanceResults(query) });
+    return json(request, { results: await fetchWebResults(query) });
+  } catch (error) {
+    console.error("Engagera search request failed", String(error));
+    return json(request, { error: "Search is temporarily unavailable" }, 502);
+  }
+}

@@ -1,4 +1,4 @@
-import { apiUrl, getAccessToken, getGuestSessionId } from '@/lib/engagera';
+import { aiApiUrl, getAccessToken, getGuestSessionId } from '@/lib/engagera';
 import { getDeviceLocation } from '@/lib/timezone-location';
 
 // Resolved once at module load — synchronous, zero network, no permissions.
@@ -114,7 +114,7 @@ export function looksLikeImageRequest(text: string): boolean {
   return COMPLETE.some((p) => p.test(t));
 }
 
-const EDGE_FUNCTION_URL = apiUrl('/ai/chat');
+const EDGE_FUNCTION_URL = aiApiUrl('/chat');
 const REQUEST_TIMEOUT_MS = 60_000;
 function randomId(): string {
   // Do NOT use the 'uuid' package here — it needs crypto.getRandomValues(),

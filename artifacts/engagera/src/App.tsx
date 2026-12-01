@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setAuthTokenGetter, setFallbackBearerToken, setGuestSessionId, setUrlMapper } from "@workspace/api-client-react";
-import { API_BASE, engageraAuth, getAccessToken, getGuestSessionId } from "@/lib/engagera";
+import { API_BASE, AI_API_BASE, engageraAuth, getAccessToken, getGuestSessionId } from "@/lib/engagera";
 import { initAnalytics, identifyUser, resetUser } from "@/lib/analytics";
 import { useAuth } from "@/hooks/useAuth";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
@@ -33,6 +33,7 @@ import { useIsAdmin } from "@/hooks/useIsAdmin";
 const queryClient = new QueryClient();
 
 const API_V1 = API_BASE;
+const AI_V1 = AI_API_BASE;
 const PUBLIC_AUTH_ROUTES = new Set([
   "/sign-in",
   "/sign-up",
@@ -45,11 +46,11 @@ setFallbackBearerToken(null);
 void getGuestSessionId().then(setGuestSessionId);
 
 setUrlMapper((path) => {
-  if (path.startsWith("/api/models")) return `${API_V1}/ai/models${path.slice("/api/models".length)}`;
+  if (path.startsWith("/api/models")) return `${AI_V1}/models${path.slice("/api/models".length)}`;
   if (path.startsWith("/api/api-keys")) return path.replace("/api/api-keys", `${API_V1}/developer/api-keys`);
   if (path.startsWith("/api/usage")) return path.replace("/api/usage", `${API_V1}/usage`);
   if (path.startsWith("/api/dashboard")) return path.replace("/api/dashboard", `${API_V1}/dashboard`);
-  if (path.startsWith("/api/chat")) return path.replace("/api/chat", `${API_V1}/ai/chat`);
+  if (path.startsWith("/api/chat")) return path.replace("/api/chat", `${AI_V1}/chat`);
   if (path.startsWith("/api/conversations")) return path.replace("/api/conversations", `${API_V1}/conversations`);
   if (path.startsWith("/api/healthz")) return `${API_V1}/healthz`;
   if (path.startsWith("/api/admin")) return path.replace("/api/admin", `${API_V1}/admin`);

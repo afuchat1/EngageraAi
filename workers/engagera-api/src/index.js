@@ -5,6 +5,7 @@ import {
   json,
   proxyInternalFunction,
 } from "./platform.js";
+import { handleSearchRoute } from "./search.js";
 
 const AI_FUNCTIONS = {
   "/v1/ai/chat": "chat",
@@ -30,7 +31,7 @@ function edgeRoute(pathname, root, functionName) {
 }
 
 function methodAllowed(request, pathname) {
-  if (pathname === "/v1/ai/models" || pathname === "/healthz") {
+  if (pathname === "/v1/ai/models" || pathname === "/healthz" || pathname === "/v1/healthz") {
     return request.method === "GET" || request.method === "HEAD";
   }
   if (pathname.startsWith("/v1/auth/")) {
@@ -46,6 +47,17 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const { pathname } = url;
+    const isAiPath = pathname.startsWith("/v1/ai/");
+
+    // Keep this Worker fenced to its assigned surfaces. The API hostname is
+    // owned by other products outside /v1/ai/*; non-AI Engagera endpoints are
+    // only served from the Engagera product hostname.
+    if (url.hostname === "api.afuchat.com" && !isAiPath) {
+      return json(request, { error: "Not found" }, 404);
+    }
+    if (url.hostname === "engagera.afuchat.com" && isAiPath) {
+      return json(request, { error: "Not found" }, 404);
+    }
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
@@ -53,14 +65,14 @@ export default {
     if (!methodAllowed(request, pathname)) {
       return json(request, { error: "Method not allowed", worker: "engagera-api" }, 405);
     }
-    if (pathname === "/healthz" || pathname === "/v1/ai/healthz") {
+    if (pathname === "/healthz" || pathname === "/v1/healthz" || pathname === "/v1/ai/healthz") {
       return json(request, {
         status: "ok",
         worker: "engagera-api",
         version: "2",
         backend: "Engagera API",
         dataPlane: "Supabase Auth and PostgREST (server-side)",
-        remainingLegacyFunctions: ["chat", "models", "stt", "search", "admin", "reviewer", "dataset-export", "pollinations"],
+        remainingLegacyFunctions: ["chat", "models", "stt", "admin", "reviewer", "dataset-export", "pollinations"],
       });
     }
 
@@ -95,7 +107,7 @@ export default {
       return proxyInternalFunction(request, env, "pollinations", "", url.search);
     }
     if (pathname === "/v1/search" || pathname.startsWith("/v1/search/")) {
-      return proxyInternalFunction(request, env, "search", pathname.slice("/v1/search".length), url.search);
+      return handleSearchRoute(request, env, url);
     }
 
     for (const [root, functionName] of LEGACY_EDGE_ROOTS) {

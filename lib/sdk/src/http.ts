@@ -6,10 +6,13 @@ import { EngageraAuthError, EngageraError, EngageraRateLimitError } from "./erro
 import type { EngageraClientOptions } from "./types.js";
 
 export const DEFAULT_BASE_URL =
-  "https://api.afuchat.com/v1";
+  "https://engagera.afuchat.com/v1";
+export const DEFAULT_AI_BASE_URL =
+  "https://api.afuchat.com/v1/ai";
 
 export class HttpClient {
   readonly baseUrl: string;
+  readonly aiBaseUrl: string;
   readonly apiKey: string;
   readonly timeout: number;
   readonly defaultModel: string;
@@ -18,6 +21,10 @@ export class HttpClient {
     if (!opts.apiKey) throw new EngageraAuthError("apiKey is required");
     this.apiKey = opts.apiKey;
     this.baseUrl = (opts.baseUrl ?? DEFAULT_BASE_URL).replace(/\/$/, "");
+    const customAiBase = opts.baseUrl
+      ? `${this.baseUrl}/ai`
+      : DEFAULT_AI_BASE_URL;
+    this.aiBaseUrl = (opts.aiBaseUrl ?? customAiBase).replace(/\/$/, "");
     this.timeout = opts.timeout ?? 120_000;
     this.defaultModel = opts.defaultModel ?? "engagera-pro";
   }
@@ -62,7 +69,10 @@ export class HttpClient {
 
     let response: Response;
     try {
-      response = await fetch(`${this.baseUrl}${path}`, {
+      const url = path.startsWith("/ai/")
+        ? `${this.aiBaseUrl}${path.slice("/ai".length)}`
+        : `${this.baseUrl}${path}`;
+      response = await fetch(url, {
         method,
         headers: this.buildHeaders(),
         body: body !== undefined ? JSON.stringify(body) : undefined,

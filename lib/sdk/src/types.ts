@@ -156,10 +156,13 @@ export interface EngageraClientOptions {
   /** Your Engagera API key (starts with `eng_`). */
   apiKey: string;
   /**
-   * Override the base URL. Defaults to the Engagera production endpoint.
-   * Useful for self-hosted deployments or local testing.
+   * Override the non-AI base URL. Defaults to engagera.afuchat.com/v1.
+   * When supplied without `aiBaseUrl`, the SDK uses `${baseUrl}/ai` for AI
+   * routes. Useful for self-hosted deployments or local testing.
    */
   baseUrl?: string;
+  /** Override the AI API host separately from the Engagera data API. */
+  aiBaseUrl?: string;
   /** Default model to use when none is specified. Defaults to `"engagera-pro"`. */
   defaultModel?: EngageraModel;
   /** Request timeout in milliseconds. Defaults to 120 000 (2 min). */

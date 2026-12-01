@@ -29,10 +29,10 @@ import {
   FileSystemUploadType,
 } from 'expo-file-system/legacy';
 import * as Speech from 'expo-speech';
-import { apiUrl } from '@/lib/engagera';
+import { apiUrl, aiApiUrl } from '@/lib/engagera';
 import { buildAuthHeaders } from '@/lib/chat';
 
-const STT_URL        = apiUrl('/ai/stt');
+const STT_URL        = aiApiUrl('/stt');
 const POLLINATIONS   = apiUrl('/tools/generate');
 const CONVERSATIONS  = apiUrl('/conversations');
 

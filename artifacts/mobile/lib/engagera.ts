@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export const API_BASE = 'https://api.afuchat.com/v1';
-export const AI_API_BASE = `${API_BASE}/ai`;
+export const API_BASE = 'https://engagera.afuchat.com/v1';
+export const AI_API_BASE = 'https://api.afuchat.com/v1/ai';
 
 export interface EngageraUser {
   id: string;
@@ -31,6 +31,10 @@ let refreshInFlight: Promise<EngageraSession | null> | null = null;
 
 export function apiUrl(path: string): string {
   return `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+export function aiApiUrl(path: string): string {
+  return `${AI_API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 function normalizeSession(raw: Record<string, unknown>): EngageraSession | null {

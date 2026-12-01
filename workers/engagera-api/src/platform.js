@@ -98,6 +98,15 @@ async function verifiedUser(request, env) {
   return { user, token };
 }
 
+export async function requireAuthenticatedUser(request, env) {
+  try {
+    return await verifiedUser(request, env);
+  } catch (error) {
+    console.error("Engagera authentication check failed", String(error));
+    return { response: json(request, { error: "Authentication service is unavailable" }, 503) };
+  }
+}
+
 async function forwardAuthResult(request, response) {
   const headers = corsHeaders(request);
   const contentType = response.headers.get("Content-Type");

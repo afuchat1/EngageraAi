@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { apiUrl, getAccessToken } from "@/lib/engagera";
+import { aiApiUrl, getAccessToken } from "@/lib/engagera";
 
 export interface DevChatMessage {
   role: "user" | "assistant";
@@ -18,7 +18,7 @@ interface DevChatResponse {
   conversationId?: number;
 }
 
-const CHAT_API_URL = apiUrl("/ai/chat");
+const CHAT_API_URL = aiApiUrl("/chat");
 
 async function callDevChat(request: DevChatRequest): Promise<DevChatResponse> {
   const headers: Record<string, string> = {
