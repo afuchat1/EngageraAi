@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Session, User } from '@supabase/supabase-js';
-import { supabase } from '@/lib/supabase';
+import { engageraAuth, type EngageraSession, type EngageraUser } from '@/lib/engagera';
 
 export function useAuth() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
+  const [session, setSession] = useState<EngageraSession | null>(null);
+  const [user, setUser] = useState<EngageraUser | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    engageraAuth.getSession().then(({ data: { session } }) => {
       setSession(session);
       setUser(session?.user ?? null);
       setLoading(false);
@@ -16,7 +15,7 @@ export function useAuth() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = engageraAuth.onAuthStateChange((_event, session) => {
       setSession(session);
       setUser(session?.user ?? null);
       setLoading(false);
@@ -26,15 +25,15 @@ export function useAuth() {
   }, []);
 
   const signIn = async (email: string, password: string) => {
-    return supabase.auth.signInWithPassword({ email, password });
+    return engageraAuth.signInWithPassword({ email, password });
   };
 
   const signUp = async (email: string, password: string) => {
-    return supabase.auth.signUp({ email, password });
+    return engageraAuth.signUp({ email, password });
   };
 
   const signOut = async () => {
-    return supabase.auth.signOut();
+    return engageraAuth.signOut();
   };
 
   const displayName: string | null =

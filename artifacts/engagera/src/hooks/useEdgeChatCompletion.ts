@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "@/lib/supabase";
+import { apiUrl, getAccessToken, getGuestSessionId } from "@/lib/engagera";
 
 export type ContentPart =
   | { type: "text"; text: string }
@@ -63,17 +63,15 @@ export interface ChatResponse {
   weatherInfo?: WeatherInfo;
 }
 
-const EDGE_FUNCTION_URL = `${SUPABASE_URL}/functions/v1/chat`;
+const CHAT_API_URL = apiUrl("/ai/chat");
 const REQUEST_TIMEOUT_MS = 60_000;
 
 async function buildHeaders(): Promise<Record<string, string>> {
-  const { data: sessionData } = await supabase.auth.getSession();
-  const token = sessionData.session?.access_token;
-
-  return {
-    "Content-Type": "application/json",
-    "Authorization": `Bearer ${token ?? SUPABASE_ANON_KEY}`,
-  };
+  const token = await getAccessToken();
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  else headers["X-Guest-Session-Id"] = await getGuestSessionId();
+  return headers;
 }
 
 export async function callEdgeChat(request: ChatRequest): Promise<ChatResponse> {
@@ -82,7 +80,7 @@ export async function callEdgeChat(request: ChatRequest): Promise<ChatResponse> 
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const res = await fetch(EDGE_FUNCTION_URL, {
+    const res = await fetch(CHAT_API_URL, {
       method: "POST",
       headers,
       body: JSON.stringify(request),
@@ -154,7 +152,7 @@ export async function streamEdgeChat(
   }
 
   try {
-    const res = await fetch(EDGE_FUNCTION_URL, {
+    const res = await fetch(CHAT_API_URL, {
       method: "POST",
       headers,
       body: JSON.stringify(request),

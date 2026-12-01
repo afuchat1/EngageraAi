@@ -3,8 +3,8 @@ import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { setAuthTokenGetter, setFallbackBearerToken, setUrlMapper } from "@workspace/api-client-react";
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "@/lib/supabase";
+import { setAuthTokenGetter, setFallbackBearerToken, setGuestSessionId, setUrlMapper } from "@workspace/api-client-react";
+import { API_BASE, engageraAuth, getAccessToken, getGuestSessionId } from "@/lib/engagera";
 import { initAnalytics, identifyUser, resetUser } from "@/lib/analytics";
 import { useAuth } from "@/hooks/useAuth";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
@@ -32,7 +32,7 @@ import { useIsAdmin } from "@/hooks/useIsAdmin";
 
 const queryClient = new QueryClient();
 
-const FN_BASE = `${SUPABASE_URL}/functions/v1`;
+const API_V1 = API_BASE;
 const PUBLIC_AUTH_ROUTES = new Set([
   "/sign-in",
   "/sign-up",
@@ -40,24 +40,21 @@ const PUBLIC_AUTH_ROUTES = new Set([
   "/reset-password",
 ]);
 
-setAuthTokenGetter(() =>
-  supabase.auth.getSession().then((r) => r.data.session?.access_token ?? null)
-);
-
-setFallbackBearerToken(SUPABASE_ANON_KEY);
+setAuthTokenGetter(getAccessToken);
+setFallbackBearerToken(null);
+void getGuestSessionId().then(setGuestSessionId);
 
 setUrlMapper((path) => {
-  if (path.startsWith("/api/models")) return `${FN_BASE}/models`;
-  if (path.startsWith("/api/api-keys")) return path.replace("/api/api-keys", `${FN_BASE}/api-keys`);
-  if (path.startsWith("/api/usage/summary")) return `${FN_BASE}/usage/summary`;
-  if (path.startsWith("/api/usage")) return path.replace("/api/usage", `${FN_BASE}/usage`);
-  if (path.startsWith("/api/dashboard")) return path.replace("/api/dashboard", `${FN_BASE}/dashboard`);
-  if (path.startsWith("/api/chat")) return `${FN_BASE}/chat`;
-  if (path.startsWith("/api/conversations")) return path.replace("/api/conversations", `${FN_BASE}/conversations`);
-  if (path.startsWith("/api/healthz")) return `${FN_BASE}/status`;
-  if (path.startsWith("/api/admin")) return path.replace("/api/admin", `${FN_BASE}/admin`);
-  if (path.startsWith("/api/reviewer")) return path.replace("/api/reviewer", `${FN_BASE}/reviewer`);
-  if (path.startsWith("/api/dataset-export")) return `${FN_BASE}/dataset-export`;
+  if (path.startsWith("/api/models")) return `${API_V1}/ai/models${path.slice("/api/models".length)}`;
+  if (path.startsWith("/api/api-keys")) return path.replace("/api/api-keys", `${API_V1}/developer/api-keys`);
+  if (path.startsWith("/api/usage")) return path.replace("/api/usage", `${API_V1}/usage`);
+  if (path.startsWith("/api/dashboard")) return path.replace("/api/dashboard", `${API_V1}/dashboard`);
+  if (path.startsWith("/api/chat")) return path.replace("/api/chat", `${API_V1}/ai/chat`);
+  if (path.startsWith("/api/conversations")) return path.replace("/api/conversations", `${API_V1}/conversations`);
+  if (path.startsWith("/api/healthz")) return `${API_V1}/healthz`;
+  if (path.startsWith("/api/admin")) return path.replace("/api/admin", `${API_V1}/admin`);
+  if (path.startsWith("/api/reviewer")) return path.replace("/api/reviewer", `${API_V1}/reviewer`);
+  if (path.startsWith("/api/dataset-export")) return path.replace("/api/dataset-export", `${API_V1}/dataset-export`);
   return path;
 });
 
@@ -143,18 +140,17 @@ function Router() {
 }
 
 function App() {
+  const { user } = useAuth();
+
   useEffect(() => {
     document.documentElement.classList.add("dark");
     initAnalytics();
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) identifyUser(session.user.id, session.user.email);
-    });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) identifyUser(session.user.id, session.user.email);
-      else resetUser();
-    });
-    return () => subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (user) identifyUser(user.id, user.email);
+    else resetUser();
+  }, [user]);
 
   return (
     <QueryClientProvider client={queryClient}>

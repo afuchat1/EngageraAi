@@ -7,22 +7,13 @@
  * dedicated backend is needed here — same pattern as `chat.ts`.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '@/lib/supabase';
+import { apiUrl } from '@/lib/engagera';
+import { buildAuthHeaders } from '@/lib/chat';
 
-const BASE = `${SUPABASE_URL}/functions/v1/search`;
-
-async function buildHeaders(): Promise<Record<string, string>> {
-  const { data: sessionData } = await supabase.auth.getSession();
-  const token = sessionData.session?.access_token;
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token ?? SUPABASE_ANON_KEY}`,
-  };
-  return headers;
-}
+const BASE = apiUrl('/search');
 
 async function req<T>(type: string, query: string): Promise<T> {
-  const headers = await buildHeaders();
+  const headers = await buildAuthHeaders();
   const url = `${BASE}?type=${type}&q=${encodeURIComponent(query)}`;
   const res = await fetch(url, { headers });
   if (!res.ok) throw new Error(`Search ${type} failed (${res.status})`);

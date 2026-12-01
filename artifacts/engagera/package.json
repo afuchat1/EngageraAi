@@ -75,7 +75,6 @@
     "zod": "catalog:"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.108.1",
     "@types/react-syntax-highlighter": "^15.5.13",
     "posthog-js": "^1.404.1",
     "react-markdown": "^10.1.0",

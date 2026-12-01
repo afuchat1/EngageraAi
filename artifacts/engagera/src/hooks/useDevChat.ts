@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "@/lib/supabase";
+import { apiUrl, getAccessToken } from "@/lib/engagera";
 
 export interface DevChatMessage {
   role: "user" | "assistant";
@@ -18,22 +18,20 @@ interface DevChatResponse {
   conversationId?: number;
 }
 
-const EDGE_FUNCTION_URL = `${SUPABASE_URL}/functions/v1/chat`;
+const CHAT_API_URL = apiUrl("/ai/chat");
 
 async function callDevChat(request: DevChatRequest): Promise<DevChatResponse> {
-  const { data: sessionData } = await supabase.auth.getSession();
-  const token = sessionData.session?.access_token;
-
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${token ?? SUPABASE_ANON_KEY}`,
   };
+  const token = await getAccessToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 90_000);
 
   try {
-    const res = await fetch(EDGE_FUNCTION_URL, {
+    const res = await fetch(CHAT_API_URL, {
       method: "POST",
       headers,
       body: JSON.stringify({

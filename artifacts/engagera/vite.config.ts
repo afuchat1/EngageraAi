@@ -19,15 +19,6 @@ const basePath = process.env.BASE_PATH ?? '/';
 
 export default defineConfig({
   base: basePath,
-  // The Supabase project URL is a public, non-secret value (already committed
-  // in src/lib/supabase.ts). Defining it here satisfies the one
-  // `import.meta.env.VITE_SUPABASE_URL` reference (useAuth.ts's password-reset
-  // flow) without needing a .env file or a Replit secret.
-  define: {
-    'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(
-      'https://rhnsjqqtdzlkvqazfcbg.supabase.co',
-    ),
-  },
   plugins: [
     react(),
     tailwindcss(),

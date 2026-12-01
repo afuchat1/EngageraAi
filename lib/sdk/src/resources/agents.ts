@@ -197,7 +197,7 @@ export class Agents {
       useAfuBot: params.agentId === "research",
       stream: false,
     };
-    const raw = (await this.http.post("/chat", body, false)) as Record<string, unknown>;
+    const raw = (await this.http.post("/ai/chat", body, false)) as Record<string, unknown>;
     const rawSources = ((raw.crawledSources ?? (raw as any).searchInfo?.sources ?? []) as Record<string, unknown>[]).map(s => ({
       url: (s.url as string) ?? "",
       title: (s.title as string) ?? "",

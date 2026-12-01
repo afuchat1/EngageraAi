@@ -1,8 +1,8 @@
 import { buildAuthHeaders } from '@/lib/chat';
-import { SUPABASE_URL } from '@/lib/supabase';
+import { apiUrl } from '@/lib/engagera';
 import type { SearchSource, TimeInfo, WeatherInfo } from '@/lib/chat';
 
-const BASE_URL = `${SUPABASE_URL}/functions/v1/conversations`;
+const BASE_URL = apiUrl('/conversations');
 
 export interface ConversationSummary {
   id: number;

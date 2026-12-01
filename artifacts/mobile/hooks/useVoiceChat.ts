@@ -29,11 +29,12 @@ import {
   FileSystemUploadType,
 } from 'expo-file-system/legacy';
 import * as Speech from 'expo-speech';
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '@/lib/supabase';
+import { apiUrl } from '@/lib/engagera';
+import { buildAuthHeaders } from '@/lib/chat';
 
-const STT_URL        = `${SUPABASE_URL}/functions/v1/stt`;
-const POLLINATIONS   = `${SUPABASE_URL}/functions/v1/pollinations`;
-const CONVERSATIONS  = `${SUPABASE_URL}/functions/v1/conversations`;
+const STT_URL        = apiUrl('/ai/stt');
+const POLLINATIONS   = apiUrl('/tools/generate');
+const CONVERSATIONS  = apiUrl('/conversations');
 
 // VAD thresholds
 const SPEECH_THRESHOLD_DB = -40;   // dBFS: above this = speech detected
@@ -72,12 +73,7 @@ export interface UseVoiceChatOptions {
 
 // ── Auth header builder ────────────────────────────────────────────────────────
 async function buildHeaders(): Promise<Record<string, string>> {
-  const { data } = await supabase.auth.getSession();
-  const token    = data.session?.access_token ?? SUPABASE_ANON_KEY;
-  return {
-    'Content-Type':  'application/json',
-    Authorization:   `Bearer ${token}`,
-  };
+  return buildAuthHeaders();
 }
 
 // Recording options tuned for Whisper STT
@@ -200,15 +196,15 @@ export function useVoiceChat(options: UseVoiceChatOptions = {}) {
   // ── STT via Groq Whisper ───────────────────────────────────────────────────
   const transcribe = useCallback(async (uri: string): Promise<string | null> => {
     try {
-      const { data: sess } = await supabase.auth.getSession();
-      const token = sess.session?.access_token ?? SUPABASE_ANON_KEY;
+      const headers = await buildAuthHeaders();
 
       const result = await uploadAsync(STT_URL, uri, {
         httpMethod:  'POST',
         uploadType:  FileSystemUploadType.BINARY_CONTENT,
         headers: {
           'Content-Type': 'audio/mp4',
-          Authorization:  `Bearer ${token}`,
+          ...(headers.Authorization ? { Authorization: headers.Authorization } : {}),
+          ...(headers['X-Guest-Session-Id'] ? { 'X-Guest-Session-Id': headers['X-Guest-Session-Id'] } : {}),
         },
       });
 

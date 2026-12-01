@@ -6,7 +6,7 @@ import { EngageraAuthError, EngageraError, EngageraRateLimitError } from "./erro
 import type { EngageraClientOptions } from "./types.js";
 
 export const DEFAULT_BASE_URL =
-  "https://rhnsjqqtdzlkvqazfcbg.supabase.co/functions/v1";
+  "https://api.afuchat.com/v1";
 
 export class HttpClient {
   readonly baseUrl: string;

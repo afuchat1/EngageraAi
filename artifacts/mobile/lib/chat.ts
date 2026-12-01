@@ -1,5 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '@/lib/supabase';
+import { apiUrl, getAccessToken, getGuestSessionId } from '@/lib/engagera';
 import { getDeviceLocation } from '@/lib/timezone-location';
 
 // Resolved once at module load — synchronous, zero network, no permissions.
@@ -115,7 +114,7 @@ export function looksLikeImageRequest(text: string): boolean {
   return COMPLETE.some((p) => p.test(t));
 }
 
-const EDGE_FUNCTION_URL = `${SUPABASE_URL}/functions/v1/chat`;
+const EDGE_FUNCTION_URL = apiUrl('/ai/chat');
 const REQUEST_TIMEOUT_MS = 60_000;
 function randomId(): string {
   // Do NOT use the 'uuid' package here — it needs crypto.getRandomValues(),
@@ -128,14 +127,10 @@ export async function buildAuthHeaders(): Promise<Record<string, string>> {
 }
 
 async function buildHeaders(): Promise<Record<string, string>> {
-  const { data: sessionData } = await supabase.auth.getSession();
-  const token = sessionData.session?.access_token;
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token ?? SUPABASE_ANON_KEY}`,
-  };
-
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = await getAccessToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  else headers['X-Guest-Session-Id'] = await getGuestSessionId();
   return headers;
 }
 

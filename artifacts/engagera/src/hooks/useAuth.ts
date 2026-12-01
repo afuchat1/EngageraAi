@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react";
-import { Session, User } from "@supabase/supabase-js";
-import { supabase } from "@/lib/supabase";
+import { engageraAuth, type EngageraSession, type EngageraUser } from "@/lib/engagera";
 
 export function useAuth() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
+  const [session, setSession] = useState<EngageraSession | null>(null);
+  const [user, setUser] = useState<EngageraUser | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    engageraAuth.getSession().then(({ data: { session } }) => {
       setSession(session);
       setUser(session?.user ?? null);
       setLoading(false);
@@ -16,7 +15,7 @@ export function useAuth() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = engageraAuth.onAuthStateChange((_event, session) => {
       setSession(session);
       setUser(session?.user ?? null);
       setLoading(false);
@@ -26,40 +25,32 @@ export function useAuth() {
   }, []);
 
   const signIn = async (email: string, password: string) => {
-    return supabase.auth.signInWithPassword({ email, password });
+    return engageraAuth.signInWithPassword({ email, password });
   };
 
   const signUp = async (email: string, password: string) => {
-    return supabase.auth.signUp({ email, password });
+    return engageraAuth.signUp({ email, password });
   };
 
   const signOut = async () => {
-    return supabase.auth.signOut();
+    return engageraAuth.signOut();
   };
 
   const resetPasswordForEmail = async (email: string) => {
-    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
-    const res = await fetch(`${supabaseUrl}/functions/v1/send-reset-email`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return { data: null, error: { message: (body as any).error ?? "Failed to send reset email" } };
-    }
-    return { data: {}, error: null };
+    return engageraAuth.resetPasswordForEmail(email);
   };
 
   const updatePassword = async (newPassword: string) => {
-    return supabase.auth.updateUser({ password: newPassword });
+    return engageraAuth.updateUser({ password: newPassword });
   };
 
-  const avatarUrl: string | null =
-    user?.user_metadata?.avatar_url ?? user?.user_metadata?.picture ?? null;
-
-  const displayName: string | null =
-    user?.user_metadata?.full_name ?? user?.user_metadata?.name ?? user?.email?.split("@")[0] ?? null;
+  const avatarCandidate = user?.user_metadata?.avatar_url ?? user?.user_metadata?.picture;
+  const avatarUrl = typeof avatarCandidate === "string" ? avatarCandidate : null;
+  const nameCandidate = user?.user_metadata?.full_name ?? user?.user_metadata?.name;
+  const displayName =
+    (typeof nameCandidate === "string" ? nameCandidate : null) ??
+    user?.email?.split("@")[0] ??
+    null;
 
   return {
     user,

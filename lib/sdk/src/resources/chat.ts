@@ -46,7 +46,7 @@ export class Chat {
     };
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const raw = (await this.http.post("/chat", body, false)) as any;
+    const raw = (await this.http.post("/ai/chat", body, false)) as any;
 
     const rawSources: Source[] =
       (raw.crawledSources ?? raw.searchInfo?.sources ?? []).map(
@@ -96,7 +96,7 @@ export class Chat {
       stream: true,
     };
 
-    const response = await this.http.post("/chat", body, true);
+    const response = await this.http.post("/ai/chat", body, true);
     let fullContent = "";
     let finalSources: Source[] | undefined;
 

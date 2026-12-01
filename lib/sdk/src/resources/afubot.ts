@@ -67,7 +67,7 @@ export class AfuBot {
     };
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const raw = (await this.http.post("/chat", body, false)) as any;
+    const raw = (await this.http.post("/ai/chat", body, false)) as any;
 
     const rawSources: Source[] = (
       raw.crawledSources ??

@@ -1,6 +1,6 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/lib/supabase";
+import { apiUrl, getAccessToken } from "@/lib/engagera";
 import { useAuth } from "@/hooks/useAuth";
 
 interface StreakResult {
@@ -47,13 +47,13 @@ export function StreakBadge() {
     enabled: !!user,
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      const { data } = await supabase
-        .from("engagera_usage_records")
-        .select("created_at")
-        .eq("user_id", user!.id)
-        .order("created_at", { ascending: false })
-        .limit(200);
-      return calcStreak(((data ?? []) as { created_at: string }[]).map((r) => r.created_at));
+      const token = await getAccessToken();
+      const response = await fetch(apiUrl("/usage/streak"), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!response.ok) throw new Error("Could not load activity streak");
+      const result = await response.json() as { dates?: string[] };
+      return calcStreak(result.dates ?? []);
     },
   });
 

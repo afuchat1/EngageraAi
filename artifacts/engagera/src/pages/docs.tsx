@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef, createContext, useContext } from "react";
 import PublicLayout from "@/components/layout/PublicLayout";
 import { Copy, Check, ChevronDown, ChevronRight, Terminal, Key, Zap, BookOpen, AlertCircle, Layers, Menu, X } from "lucide-react";
-import { SUPABASE_URL } from "@/lib/supabase";
+import { API_BASE, AI_API_BASE } from "@/lib/engagera";
 import { useSEO } from "@/hooks/useSEO";
 
-const BASE_URL = `${SUPABASE_URL}/functions/v1`;
+const BASE_URL = API_BASE;
+const AI_BASE_URL = AI_API_BASE;
 
 // ── Code block with copy ──────────────────────────────────────────────────────
 function CodeBlock({ code, language = "bash" }: { code: string; language?: string }) {
@@ -343,7 +344,7 @@ export default function Docs() {
                   <div className="flex-none w-7 h-7 rounded-full border border-white/15 flex items-center justify-center text-xs font-bold text-white/50 shrink-0 mt-0.5">2</div>
                   <div className="flex-1 min-w-0">
                     <p className="font-medium text-sm mb-1.5">Make your first request</p>
-                    <CodeBlock language="bash" code={`curl -X POST "${BASE_URL}/chat" \\
+                    <CodeBlock language="bash" code={`curl -X POST "${AI_BASE_URL}/chat" \\
   -H "x-engagera-api-key: YOUR_ENGAGERA_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -483,7 +484,7 @@ export default function Docs() {
                 {
                   label: "curl",
                   content: (
-                    <CodeBlock language="bash" code={`curl -X POST "${BASE_URL}/chat" \\
+                    <CodeBlock language="bash" code={`curl -X POST "${AI_BASE_URL}/chat" \\
   -H "x-engagera-api-key: YOUR_ENGAGERA_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -498,7 +499,7 @@ export default function Docs() {
                 {
                   label: "JavaScript",
                   content: (
-                    <CodeBlock language="javascript" code={`const response = await fetch("${BASE_URL}/chat", {
+                    <CodeBlock language="javascript" code={`const response = await fetch("${AI_BASE_URL}/chat", {
   method: "POST",
   headers: {
     "x-engagera-api-key": "YOUR_ENGAGERA_API_KEY",
@@ -522,7 +523,7 @@ console.log(data.message.content);`} />
                     <CodeBlock language="python" code={`import requests
 
 response = requests.post(
-    "${BASE_URL}/chat",
+    "${AI_BASE_URL}/chat",
     headers={
         "x-engagera-api-key": "YOUR_ENGAGERA_API_KEY",
         "Content-Type": "application/json",
@@ -555,7 +556,7 @@ print(data["message"]["content"])`} />
                     <code className="text-sm font-mono text-white/70">/api-keys</code>
                   </div>
                   <p className="text-white/55 text-sm mb-3">List all API keys for the authenticated user.</p>
-                  <CodeBlock language="bash" code={`curl "${BASE_URL}/api-keys" \\
+                  <CodeBlock language="bash" code={`curl "${BASE_URL}/developer/api-keys" \\
   -H "Authorization: Bearer YOUR_SESSION_TOKEN"`} />
                 </div>
 
@@ -565,7 +566,7 @@ print(data["message"]["content"])`} />
                     <code className="text-sm font-mono text-white/70">/api-keys</code>
                   </div>
                   <p className="text-white/55 text-sm mb-3">Create a new API key. The full secret is returned <strong className="text-white/70">only once</strong> — store it securely.</p>
-                  <CodeBlock language="bash" code={`curl -X POST "${BASE_URL}/api-keys" \\
+                  <CodeBlock language="bash" code={`curl -X POST "${BASE_URL}/developer/api-keys" \\
   -H "Authorization: Bearer YOUR_SESSION_TOKEN" \\
   -H "Content-Type: application/json" \\
   -d '{ "name": "Production Key" }'`} />
@@ -587,7 +588,7 @@ print(data["message"]["content"])`} />
                     <code className="text-sm font-mono text-white/70">/api-keys/:id</code>
                   </div>
                   <p className="text-white/55 text-sm mb-3">Revoke and permanently delete an API key by its ID.</p>
-                  <CodeBlock language="bash" code={`curl -X DELETE "${BASE_URL}/api-keys/42" \\
+                  <CodeBlock language="bash" code={`curl -X DELETE "${BASE_URL}/developer/api-keys/42" \\
   -H "Authorization: Bearer YOUR_SESSION_TOKEN"`} />
                 </div>
               </div>
@@ -680,7 +681,7 @@ print(data["message"]["content"])`} />
                 <Tabs tabs={[
                   {
                     label: "curl",
-                    content: <CodeBlock language="bash" code={`curl -X POST "${BASE_URL}/chat" \\
+                    content: <CodeBlock language="bash" code={`curl -X POST "${AI_BASE_URL}/chat" \\
   -H "x-engagera-api-key: YOUR_ENGAGERA_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -705,7 +706,7 @@ result.sources.forEach(s => console.log(s.title, s.url, s.image));`} />
                     content: <CodeBlock language="python" code={`import requests
 
 res = requests.post(
-    "${BASE_URL}/chat",
+    "${AI_BASE_URL}/chat",
     headers={
         "x-engagera-api-key": "YOUR_ENGAGERA_API_KEY",
         "Content-Type": "application/json",
@@ -783,7 +784,7 @@ for await (const event of client.chat.stream({
                   },
                   {
                     label: "curl",
-                    content: <CodeBlock language="bash" code={`curl -X POST "${BASE_URL}/chat" \\
+                    content: <CodeBlock language="bash" code={`curl -X POST "${AI_BASE_URL}/chat" \\
   -H "x-engagera-api-key: YOUR_ENGAGERA_API_KEY" \\
   -H "Content-Type: application/json" \\
   -H "Accept: text/event-stream" \\
@@ -801,7 +802,7 @@ for await (const event of client.chat.stream({
                   },
                   {
                     label: "JavaScript",
-                    content: <CodeBlock language="javascript" code={`const res = await fetch("${BASE_URL}/chat", {
+                    content: <CodeBlock language="javascript" code={`const res = await fetch("${AI_BASE_URL}/chat", {
   method: "POST",
   headers: {
     "x-engagera-api-key": "YOUR_ENGAGERA_API_KEY",

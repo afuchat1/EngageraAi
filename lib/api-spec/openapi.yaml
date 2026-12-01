@@ -58,12 +58,8 @@ paths:
       operationId: listApiKeys
       tags: [apikeys]
       summary: List all API keys for the authenticated user
-      parameters:
-        - in: header
-          name: x-user-id
-          schema:
-            type: string
-          required: true
+      security:
+        - BearerAuth: []
       responses:
         "200":
           description: List of API keys
@@ -83,12 +79,8 @@ paths:
       operationId: createApiKey
       tags: [apikeys]
       summary: Create a new API key
-      parameters:
-        - in: header
-          name: x-user-id
-          schema:
-            type: string
-          required: true
+      security:
+        - BearerAuth: []
       requestBody:
         required: true
         content:
@@ -116,11 +108,8 @@ paths:
           schema:
             type: integer
           required: true
-        - in: header
-          name: x-user-id
-          schema:
-            type: string
-          required: true
+      security:
+        - BearerAuth: []
       responses:
         "200":
           description: Key revoked
@@ -137,16 +126,13 @@ paths:
       tags: [usage]
       summary: Get usage records for the authenticated user
       parameters:
-        - in: header
-          name: x-user-id
-          schema:
-            type: string
-          required: true
         - in: query
           name: days
           schema:
             type: integer
             default: 30
+      security:
+        - BearerAuth: []
       responses:
         "200":
           description: Usage records
@@ -162,12 +148,8 @@ paths:
       operationId: getUsageSummary
       tags: [usage]
       summary: Get aggregated usage summary (dashboard wow endpoint)
-      parameters:
-        - in: header
-          name: x-user-id
-          schema:
-            type: string
-          required: true
+      security:
+        - BearerAuth: []
       responses:
         "200":
           description: Usage summary with totals and breakdowns
@@ -181,12 +163,8 @@ paths:
       operationId: getDashboardStats
       tags: [dashboard]
       summary: Get high-level dashboard stats for the user
-      parameters:
-        - in: header
-          name: x-user-id
-          schema:
-            type: string
-          required: true
+      security:
+        - BearerAuth: []
       responses:
         "200":
           description: Dashboard stats
@@ -202,15 +180,14 @@ paths:
       summary: Send a chat message to Engagera AI (auth or guest via x-guest-session-id)
       parameters:
         - in: header
-          name: x-user-id
-          schema:
-            type: string
-          required: false
-        - in: header
           name: x-guest-session-id
           schema:
             type: string
           required: false
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+        - GuestSessionAuth: []
       requestBody:
         required: true
         content:
@@ -313,6 +290,19 @@ paths:
           description: Not found
 
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-engagera-api-key
+    GuestSessionAuth:
+      type: apiKey
+      in: header
+      name: x-guest-session-id
   schemas:
     HealthStatus:
       type: object

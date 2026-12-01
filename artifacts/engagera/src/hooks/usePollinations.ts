@@ -9,18 +9,16 @@
  */
 
 import { useState, useCallback } from "react";
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "@/lib/supabase";
+import { apiUrl, getAccessToken } from "@/lib/engagera";
 
-export const POLLINATIONS_FN = `${SUPABASE_URL}/functions/v1/pollinations`;
+export const POLLINATIONS_FN = apiUrl("/tools/generate");
 
 // ── Shared auth header builder ────────────────────────────────────────────────
 export async function buildPollinationsHeaders(): Promise<Record<string, string>> {
-  const { data } = await supabase.auth.getSession();
-  const token   = data.session?.access_token ?? SUPABASE_ANON_KEY;
-  return {
-    "Content-Type":   "application/json",
-    "Authorization":  `Bearer ${token}`,
-  };
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const token = await getAccessToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
 }
 
 async function callFn(body: object): Promise<Response> {
