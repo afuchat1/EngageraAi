@@ -250,7 +250,7 @@ test("rejects image input explicitly instead of using a paid vision provider", a
   const body = await result.json();
 
   assert.equal(result.status, 501);
-  assert.equal(body.code, "free_vision_unavailable");
+  assert.equal(body.code, "free_model_unavailable");
   assert.equal(called, false);
 });
 
@@ -306,18 +306,129 @@ test("routes free image generation through the Worker and returns inline image d
 
 test("does not proxy transcription to a paid provider", async () => {
   let called = false;
-  globalThis.fetch = async () => {
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/auth/v1/user")) return response({ id: "verified-user" });
     called = true;
     throw new Error("transcription must not call a paid provider");
   };
   const request = new Request("https://api.afuchat.com/v1/ai/stt", {
     method: "POST",
+    headers: { Authorization: "Bearer valid-test-token" },
     body: new Uint8Array([1, 2, 3]),
   });
   const result = await worker.fetch(request, env);
   const body = await result.json();
 
-  assert.equal(result.status, 501);
-  assert.equal(body.code, "free_provider_unavailable");
+  assert.equal(result.status, 200);
+  assert.deepEqual(body, { text: "" });
   assert.equal(called, false);
+});
+
+test("returns a clear error when no free transcription provider is configured", async () => {
+  let providerCalled = false;
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/auth/v1/user")) return response({ id: "verified-user" });
+    providerCalled = true;
+    throw new Error(`unexpected provider request: ${url.hostname}`);
+  };
+  const request = new Request("https://api.afuchat.com/v1/ai/stt", {
+    method: "POST",
+    headers: { Authorization: "Bearer valid-test-token" },
+    body: new Uint8Array(256),
+  });
+  const result = await worker.fetch(request, env);
+  const body = await result.json();
+
+  assert.equal(result.status, 503);
+  assert.equal(body.code, "free_provider_unavailable");
+  assert.equal(providerCalled, false);
+});
+
+test("uses transcription only when a free-tier provider is explicitly enabled", async () => {
+  let transcriptionRequest;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/auth/v1/user")) return response({ id: "verified-user" });
+    if (url.hostname === "api.groq.com" && url.pathname.endsWith("/audio/transcriptions")) {
+      transcriptionRequest = { url, init };
+      return response({ text: "  A short transcript.  " });
+    }
+    throw new Error(`unexpected provider request: ${url.hostname}`);
+  };
+  const request = new Request("https://api.afuchat.com/v1/ai/transcribe", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-test-token",
+      "Content-Type": "audio/webm",
+    },
+    body: new Uint8Array(256),
+  });
+  const result = await worker.fetch(request, {
+    ...env,
+    GROQ_API_KEY: "test-groq-key",
+    GROQ_FREE_TIER_ONLY: "true",
+  });
+  const body = await result.json();
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(body, { text: "A short transcript." });
+  assert.equal(transcriptionRequest.url.hostname, "api.groq.com");
+  assert.equal(transcriptionRequest.init.headers.Authorization, "Bearer test-groq-key");
+  assert.equal(transcriptionRequest.init.body.get("model"), "whisper-large-v3-turbo");
+});
+
+test("falls through only configured free providers before returning chat output", async () => {
+  const calls = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    calls.push(url.hostname);
+    if (url.pathname.endsWith("/auth/v1/user")) return response({ id: "verified-user" });
+    if (url.hostname === "api.groq.com") {
+      return new Response(JSON.stringify({ error: "free tier limited" }), {
+        status: 429,
+        headers: { "Content-Type": "application/json", "Retry-After": "15" },
+      });
+    }
+    if (url.hostname === "integrate.api.nvidia.com") {
+      return response({
+        choices: [{ message: { role: "assistant", content: "A free-provider answer." } }],
+        usage: { prompt_tokens: 8, completion_tokens: 5 },
+      });
+    }
+    if (url.pathname.endsWith("/rest/v1/engagera_conversations")) {
+      return response([{ id: 91 }], 201);
+    }
+    if (url.pathname.endsWith("/rest/v1/engagera_messages")) return new Response(null, { status: 204 });
+    if (url.pathname.endsWith("/rest/v1/engagera_usage_records")) return new Response(null, { status: 201 });
+    throw new Error(`unexpected provider or data request: ${url.href}`);
+  };
+
+  const request = new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-test-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "engagera-pro",
+      stream: false,
+      messages: [{ role: "user", content: "Explain a simple idea." }],
+    }),
+  });
+  const result = await worker.fetch(request, {
+    ...env,
+    GROQ_API_KEY: "test-groq-key",
+    GROQ_FREE_TIER_ONLY: "true",
+    NVIDIA_API_KEY: "test-nvidia-key",
+  });
+  const body = await result.json();
+
+  assert.equal(result.status, 200);
+  assert.equal(body.message.content, "A free-provider answer.");
+  assert.ok(calls.includes("api.groq.com"));
+  assert.ok(calls.includes("integrate.api.nvidia.com"));
+  assert.ok(calls.indexOf("api.groq.com") < calls.indexOf("integrate.api.nvidia.com"));
+  assert.equal(calls.some((hostname) => /openai\.com|anthropic\.com/.test(hostname)), false);
 });

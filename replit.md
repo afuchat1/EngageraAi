@@ -31,8 +31,8 @@ Engagera is a black-and-white AI chat product: a web app (`artifacts/engagera`),
 - Both clients use the same Engagera route contract. Authentication tokens and guest-session IDs are sent to the Worker; Supabase service credentials must remain Worker-only.
 - Mobile's "Lab" tab is a standalone search engine (`SearchEngine.tsx`), not the chat model — it uses the Engagera search endpoint, which aggregates public search sources without a client-side provider key.
 - The live Cloudflare route currently includes `api.afuchat.com/v1/ai/*`. Scoped auth/data Worker routes are approved for Engagera only; do not alter `api.afuchat.com/*`, other product routes, DNS, or publish changes without separate approval.
-- Inference must use anonymous/free providers only. If a free provider is unavailable or rate-limited, return a clear error; never fall back to a paid provider.
-- The current free text provider supports text and image generation, but not vision, transcription, speech synthesis, or video. Do not advertise unavailable capabilities or route them to paid Edge Functions.
+- Inference must use the Worker’s fixed allowlist of genuinely free providers only. If a free provider is unavailable or rate-limited, return a clear error; never fall back to a paid provider or accept arbitrary provider URLs.
+- Vision and transcription are available only when a qualifying free provider is configured in the Worker; image generation uses the keyless free route. Do not advertise unavailable capabilities. Speech synthesis and video generation remain unsupported.
 
 ## Product
 

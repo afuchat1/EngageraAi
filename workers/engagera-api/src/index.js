@@ -8,6 +8,7 @@ import {
 import {
   handleChatRoute,
   handleModelsRoute,
+  handleTranscribeRoute,
   handleToolsGenerateRoute,
 } from "./chat.js";
 import { handleSearchRoute } from "./search.js";
@@ -68,8 +69,9 @@ export default {
         version: "2",
         backend: "Engagera API",
         dataPlane: "Supabase Auth and PostgREST (server-side)",
-        nativeFreeAiRoutes: ["chat", "reply", "models", "image"],
-        unsupportedFreeAiFeatures: ["vision", "speech-transcription", "audio-synthesis", "video-generation"],
+        nativeFreeAiRoutes: ["chat", "reply", "models", "image", "transcribe", "tools/generate"],
+        providerConfiguredFeatures: ["vision", "speech-transcription"],
+        unsupportedFreeAiFeatures: ["audio-synthesis", "video-generation"],
         remainingLegacyFunctions: ["admin", "reviewer", "dataset-export"],
       });
     }
@@ -81,13 +83,10 @@ export default {
       return handleChatRoute(request, env);
     }
     if (pathname === "/v1/ai/models") {
-      return handleModelsRoute(request);
+      return handleModelsRoute(request, env);
     }
     if (pathname === "/v1/ai/transcribe" || pathname === "/v1/ai/stt") {
-      return json(request, {
-        error: "Speech transcription is not currently available through a verified free provider. No paid fallback was attempted.",
-        code: "free_provider_unavailable",
-      }, 501);
+      return handleTranscribeRoute(request, env);
     }
     if (
       pathname.startsWith("/v1/users/") ||

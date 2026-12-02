@@ -1,11 +1,11 @@
 import { authenticateChatRequest, corsHeaders, dbRequest, json } from "./platform.js";
 import { searchWeb } from "./search.js";
+import { fetchFreeCompletion, freeProviderAvailability, getFreeProviders } from "./providers.js";
 
-const PROVIDER_URL = "https://text.pollinations.ai/openai";
-const PROVIDER_MODEL = "openai-fast";
 const PROVIDER_TIMEOUT_MS = 60_000;
 const MAX_MESSAGES = 80;
 const MAX_MESSAGE_CHARS = 100_000;
+const MAX_IMAGE_URL_CHARS = 8_000_000;
 
 const MODELS = [
   { id: "engagera-lite", name: "Engagera Lite", description: "Fast answers for everyday questions and lightweight tasks", category: "lite", contextWindow: 16_384, available: true },
@@ -13,7 +13,7 @@ const MODELS = [
   { id: "engagera-auto", name: "Engagera Auto", description: "Automatically adds web research for current-information questions", category: "pro", contextWindow: 16_384, available: true },
   { id: "engagera-reason", name: "Engagera Reason", description: "Careful analysis and structured reasoning", category: "reason", contextWindow: 16_384, available: true },
   { id: "engagera-code", name: "Engagera Code", description: "Software engineering, debugging, and code explanations", category: "code", contextWindow: 16_384, available: true },
-  { id: "engagera-vision", name: "Engagera Vision", description: "Image understanding is unavailable on the current free text provider", category: "vision", contextWindow: 0, available: false },
+  { id: "engagera-vision", name: "Engagera Vision", description: "Understands images when a free vision provider is configured", category: "vision", contextWindow: 16_384, available: false },
   { id: "engagera-voice", name: "Engagera Voice", description: "Text chat mode for voice conversations", category: "voice", contextWindow: 16_384, available: true },
   { id: "engagera-image", name: "Engagera Image", description: "Free image generation", category: "image", contextWindow: 0, available: true },
 ];
@@ -24,7 +24,7 @@ const MODE_PROMPTS = {
   "engagera-auto": "Answer accurately. If the request needs current information, use the supplied search results and cite them.",
   "engagera-reason": "Analyze carefully, check assumptions, and present a concise explanation of the conclusion. Never reveal hidden chain-of-thought or private reasoning.",
   "engagera-code": "Act as a practical software engineer. Give correct, complete code when requested, explain important decisions, and include useful edge cases.",
-  "engagera-vision": "Image understanding is not available in the current free provider. Do not claim to have inspected an image.",
+  "engagera-vision": "Understand the user's attached image, describe visible details carefully, and state uncertainty when the image is unclear.",
   "engagera-voice": "Respond naturally and clearly, using short sentences suitable for spoken conversation.",
   "engagera-image": "Image generation is handled separately. Do not claim that an image was generated.",
   "engagera-2.0": "Answer directly and accurately.",
@@ -66,6 +66,25 @@ function hasImageContent(messages) {
   );
 }
 
+function normalizeContent(content) {
+  if (typeof content === "string") return content.slice(0, MAX_MESSAGE_CHARS);
+  if (!Array.isArray(content)) return null;
+  const parts = [];
+  for (const part of content) {
+    if (part?.type === "text" && typeof part.text === "string") {
+      parts.push({ type: "text", text: part.text.slice(0, MAX_MESSAGE_CHARS) });
+      continue;
+    }
+    if (part?.type !== "image_url") continue;
+    const url = typeof part.image_url === "string" ? part.image_url : part.image_url?.url;
+    if (typeof url !== "string" || url.length > MAX_IMAGE_URL_CHARS) continue;
+    if (/^https:\/\/[^\s]+$/i.test(url) || /^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(url)) {
+      parts.push({ type: "image_url", image_url: { url } });
+    }
+  }
+  return parts.length ? parts : null;
+}
+
 function encodeSse(value) {
   return `data: ${JSON.stringify(value)}\n\n`;
 }
@@ -96,13 +115,18 @@ function validateMessages(request, body) {
   for (const item of body.messages) {
     if (!item || !["user", "assistant", "system"].includes(item.role)) continue;
     if (typeof item.content !== "string" && !Array.isArray(item.content)) continue;
-    const content = textContent(item.content);
-    totalChars += content.length;
-    if (content.length > MAX_MESSAGE_CHARS || totalChars > MAX_MESSAGE_CHARS) {
+    const content = normalizeContent(item.content);
+    if (!content) continue;
+    const contentSize = typeof content === "string" ? content.length : JSON.stringify(content).length;
+    totalChars += contentSize;
+    if (contentSize > MAX_IMAGE_URL_CHARS || totalChars > MAX_IMAGE_URL_CHARS) {
       return { error: json(request, { error: "The message history is too large" }, 413) };
     }
+    const messageText = textContent(content);
     // Client-supplied system prompts are not trusted; the Worker adds its own.
-    if (item.role !== "system" && content.trim()) messages.push({ role: item.role, content });
+    if (item.role !== "system" && (messageText.trim() || hasImageContent([{ content }]))) {
+      messages.push({ role: item.role, content });
+    }
   }
   if (!messages.some((message) => message.role === "user")) {
     return { error: json(request, { error: "A user message is required" }, 400) };
@@ -303,23 +327,49 @@ function ownerFields(principal) {
     : { user_id: principal.userId };
 }
 
-function mapProviderError(request, upstream) {
-  if (upstream.status === 402) {
+function mapProviderErrors(request, failures) {
+  const allRateLimited = failures.length > 0 && failures.every((failure) => [402, 429].includes(failure.status));
+  if (allRateLimited) {
     return json(request, {
-      error: "The free AI provider has reached its anonymous usage limit. No paid fallback was attempted.",
+      error: "All configured free AI providers have reached their free limits. No paid fallback was attempted.",
       code: "free_provider_limit",
-    }, 429, { "Retry-After": upstream.headers.get("Retry-After") || "60" });
-  }
-  if (upstream.status === 429) {
-    return json(request, {
-      error: "The free AI provider is rate-limiting requests. No paid fallback was attempted.",
-      code: "free_provider_rate_limited",
-    }, 429, { "Retry-After": upstream.headers.get("Retry-After") || "60" });
+    }, 429, { "Retry-After": failures.find((failure) => failure.retryAfter)?.retryAfter || "60" });
   }
   return json(request, {
-    error: "The free AI provider is temporarily unavailable. No paid fallback was attempted.",
+    error: "All configured free AI providers are temporarily unavailable. No paid fallback was attempted.",
     code: "free_provider_unavailable",
   }, 503);
+}
+
+async function requestFreeProviders(request, env, providers, messages, { stream, signal, maxTokens = 4096 } = {}) {
+  const failures = [];
+  for (const provider of providers) {
+    try {
+      const providerSignal = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+      const upstream = await fetchFreeCompletion(env, provider, messages, {
+        stream,
+        signal: providerSignal,
+        maxTokens,
+      });
+      if (upstream.ok) return { upstream, provider };
+      failures.push({
+        provider: provider.id,
+        status: upstream.status,
+        retryAfter: upstream.headers.get("Retry-After"),
+      });
+      console.warn("Engagera free provider rejected the request", {
+        provider: provider.id,
+        status: upstream.status,
+      });
+    } catch (error) {
+      failures.push({ provider: provider.id, status: 0, retryAfter: null });
+      console.warn("Engagera free provider request failed", {
+        provider: provider.id,
+        error: String(error),
+      });
+    }
+  }
+  return { response: mapProviderErrors(request, failures), failures };
 }
 
 function imageUrl(prompt, options = {}) {
@@ -541,9 +591,123 @@ function sseResponse(request, upstream, info) {
   });
 }
 
-export function handleModelsRoute(request) {
+export function handleModelsRoute(request, env) {
   if (request.method !== "GET") return json(request, { error: "Method not allowed" }, 405);
-  return json(request, MODELS);
+  const availability = freeProviderAvailability(env);
+  return json(request, MODELS.map((model) => ({
+    ...model,
+    available: model.id === "engagera-image"
+      ? availability.image
+      : model.id === "engagera-vision"
+        ? availability.vision.length > 0
+        : model.id === "engagera-voice"
+          ? availability.text.length > 0 && availability.transcription
+          : availability.text.length > 0,
+    ...(model.id === "engagera-vision" && availability.vision.length === 0
+      ? { description: "Image understanding needs a configured free vision provider" }
+      : {}),
+  })));
+}
+
+async function readAudioBytes(request, maxBytes) {
+  if (!request.body) return { bytes: new ArrayBuffer(0) };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { error: "Audio upload exceeds the 25 MB limit" };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { bytes: bytes.buffer };
+}
+
+export async function handleTranscribeRoute(request, env) {
+  if (request.method !== "POST") return json(request, { error: "Method not allowed" }, 405);
+  let auth;
+  try {
+    auth = await authenticateChatRequest(request, env);
+  } catch (error) {
+    console.error("Engagera transcription authentication failed", String(error));
+    return json(request, { error: "Engagera authentication is temporarily unavailable" }, 503);
+  }
+  if (auth.response) return auth.response;
+  if (auth.principal.type === "guest") {
+    return json(request, { error: "Sign in to use transcription" }, 401);
+  }
+
+  const maxBytes = 25 * 1024 * 1024;
+  const declaredLength = Number(request.headers.get("Content-Length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    return json(request, { error: "Audio upload exceeds the 25 MB limit" }, 413);
+  }
+  const audio = await readAudioBytes(request, maxBytes);
+  if (audio.error) return json(request, { error: audio.error }, 413);
+  if (audio.bytes.byteLength < 200) return json(request, { text: "" });
+
+  const contentType = request.headers.get("Content-Type") || "audio/mp4";
+  if (env.AI && env.CLOUDFLARE_WORKERS_FREE_PLAN === "true") {
+    try {
+      const result = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
+        audio: Array.from(new Uint8Array(audio.bytes)),
+      });
+      if (typeof result?.text === "string") return json(request, { text: result.text.trim() });
+    } catch (error) {
+      console.warn("Cloudflare free transcription was unavailable", String(error));
+    }
+  }
+
+  if (env.GROQ_API_KEY && env.GROQ_FREE_TIER_ONLY === "true") {
+    const extension = contentType.toLowerCase().includes("webm") ? "webm"
+      : contentType.toLowerCase().includes("ogg") ? "ogg"
+        : contentType.toLowerCase().includes("wav") ? "wav"
+          : contentType.toLowerCase().includes("mpeg") ? "mp3" : "mp4";
+    const form = new FormData();
+    form.append("file", new Blob([audio.bytes], { type: contentType }), `audio.${extension}`);
+    form.append("model", "whisper-large-v3-turbo");
+    form.append("response_format", "json");
+    form.append("temperature", "0");
+    try {
+      const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` },
+        body: form,
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
+      });
+      if (response.ok) {
+        const result = await response.json().catch(() => ({}));
+        return json(request, { text: typeof result.text === "string" ? result.text.trim() : "" });
+      }
+      if ([402, 429].includes(response.status)) {
+        return json(request, {
+          error: "The configured free transcription providers have reached their free limits. No paid fallback was attempted.",
+          code: "free_provider_limit",
+        }, 429, { "Retry-After": response.headers.get("Retry-After") || "60" });
+      }
+    } catch (error) {
+      console.warn("Groq free transcription was unavailable", String(error));
+    }
+  }
+
+  return json(request, {
+    error: "No configured free transcription provider is available. No paid fallback was attempted.",
+    code: "free_provider_unavailable",
+  }, 503);
 }
 
 export async function handleToolsGenerateRoute(request, env) {
@@ -562,8 +726,14 @@ export async function handleToolsGenerateRoute(request, env) {
   const type = typeof body.type === "string" ? body.type : "";
 
   if (type === "models") {
+    const providers = getFreeProviders(env);
     return json(request, {
-      text: [{ id: PROVIDER_MODEL, name: "Free text model", provider: "Pollinations", category: "free" }],
+      text: providers.map((provider) => ({
+        id: provider.model,
+        name: `${provider.id} free model`,
+        provider: provider.id,
+        category: "free",
+      })),
       image: [{ id: "flux", name: "Free image model", description: "Anonymous free image generation; rate limits apply" }],
       voices: [],
     });
@@ -616,24 +786,16 @@ export async function handleToolsGenerateRoute(request, env) {
       ...messages.filter((message) => message.role !== "system"),
     ];
     const stream = body.stream === true;
-    let upstream;
-    try {
-      upstream = await fetch(PROVIDER_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: stream ? "text/event-stream" : "application/json" },
-        body: JSON.stringify({
-          model: PROVIDER_MODEL,
-          messages: allMessages,
-          stream,
-          max_tokens: 4_096,
-        }),
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(PROVIDER_TIMEOUT_MS)]),
-      });
-    } catch (error) {
-      console.error("Engagera free text tool request failed", String(error));
-      return json(request, { error: "The free AI provider is unavailable. No paid fallback was attempted." }, 503);
-    }
-    if (!upstream.ok) return mapProviderError(request, upstream);
+    const providers = getFreeProviders(env, {
+      modelAlias: typeof body.model === "string" ? body.model : "engagera-pro",
+    });
+    const result = await requestFreeProviders(request, env, providers, allMessages, {
+      stream,
+      signal: request.signal,
+      maxTokens: Number(body.max_tokens) || 4_096,
+    });
+    if (!result.upstream) return result.response;
+    const { upstream } = result;
     if (stream && upstream.body) {
       const headers = corsHeaders(request);
       headers.set("Content-Type", "text/event-stream; charset=utf-8");
@@ -662,12 +824,6 @@ export async function handleChatRoute(request, env) {
   const parsed = await readJsonBody(request);
   if (parsed.error) return json(request, { error: parsed.error }, 400);
   const body = parsed.value || {};
-  if (hasImageContent(body.messages)) {
-    return json(request, {
-      error: "Image understanding is unavailable on the current free provider. No paid fallback was attempted.",
-      code: "free_vision_unavailable",
-    }, 501);
-  }
   const validated = validateMessages(request, body);
   if (validated.error) return validated.error;
 
@@ -683,9 +839,12 @@ export async function handleChatRoute(request, env) {
   const model = typeof body.model === "string" && MODELS.some((item) => item.id === body.model)
     ? body.model
     : "engagera-pro";
-  if (model === "engagera-vision") {
+  const messages = validated.messages.slice(-40);
+  const visionRequested = model === "engagera-vision" || hasImageContent(messages);
+  const providers = getFreeProviders(env, { vision: visionRequested, modelAlias: model });
+  if (visionRequested && providers.length === 0) {
     return json(request, {
-      error: "Image understanding is unavailable on the current free text provider. No paid fallback was attempted.",
+      error: "No configured free provider supports image understanding. No paid fallback was attempted.",
       code: "free_model_unavailable",
     }, 501);
   }
@@ -697,8 +856,8 @@ export async function handleChatRoute(request, env) {
     }, rateLimit.status, rateLimit.retryAfter ? { "Retry-After": rateLimit.retryAfter } : {});
   }
 
-  const messages = validated.messages.slice(-40);
-  const userText = [...messages].reverse().find((message) => message.role === "user")?.content?.trim() || "";
+  const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
+  const userText = lastUserMessage ? textContent(lastUserMessage.content).trim() : "";
   if (SENSITIVE_DATA_PATTERN.test(userText) && /\bremember\b/i.test(userText)) {
     return json(request, { error: "For your safety, do not send passwords, API keys, or other secrets in chat." }, 400);
   }
@@ -772,7 +931,7 @@ export async function handleChatRoute(request, env) {
     { role: "system", content: systemPrompt },
     ...messages.filter((message) => message.role !== "system"),
   ];
-  const promptText = providerMessages.map((message) => message.content).join("\n");
+  const promptText = providerMessages.map((message) => textContent(message.content)).join("\n");
   const wantsStream = body.stream !== false;
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -784,32 +943,15 @@ export async function handleChatRoute(request, env) {
   request.signal.addEventListener("abort", abort, { once: true });
   if (request.signal.aborted) abort();
 
-  let upstream;
-  try {
-    upstream = await fetch(PROVIDER_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: wantsStream ? "text/event-stream" : "application/json" },
-      body: JSON.stringify({
-        model: PROVIDER_MODEL,
-        messages: providerMessages,
-        stream: wantsStream,
-        ...(wantsStream ? { stream_options: { include_usage: true } } : {}),
-        max_tokens: 4_096,
-      }),
-      signal: controller.signal,
-    });
-  } catch (error) {
+  const providerResult = await requestFreeProviders(request, env, providers, providerMessages, {
+    stream: wantsStream,
+    signal: controller.signal,
+    maxTokens: 4_096,
+  });
+  const upstream = providerResult.upstream;
+  if (!upstream) {
     cleanup();
-    console.error("Engagera free provider request failed", String(error));
-    return json(request, {
-      error: "The free AI provider is temporarily unavailable. No paid fallback was attempted.",
-      code: "free_provider_unavailable",
-    }, 503);
-  }
-
-  if (!upstream.ok) {
-    cleanup();
-    return mapProviderError(request, upstream);
+    return providerResult.response;
   }
   if (wantsStream && upstream.body && upstream.headers.get("Content-Type")?.includes("text/event-stream")) {
     const response = sseResponse(request, upstream, {
