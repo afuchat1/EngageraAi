@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "check": "node --check src/index.js && node --check src/platform.js && node --check src/chat.js && node --check src/search.js",
     "test": "node --test"
   }
 }

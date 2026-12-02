@@ -5,16 +5,12 @@ import {
   json,
   proxyInternalFunction,
 } from "./platform.js";
+import {
+  handleChatRoute,
+  handleModelsRoute,
+  handleToolsGenerateRoute,
+} from "./chat.js";
 import { handleSearchRoute } from "./search.js";
-
-const AI_FUNCTIONS = {
-  "/v1/ai/chat": "chat",
-  "/v1/ai/reply": "chat",
-  "/v1/ai/models": "models",
-  "/v1/ai/transcribe": "stt",
-  "/v1/ai/stt": "stt",
-  "/v1/ai/lens": "chat",
-};
 
 const LEGACY_EDGE_ROOTS = [
   ["/v1/admin", "admin"],
@@ -72,12 +68,26 @@ export default {
         version: "2",
         backend: "Engagera API",
         dataPlane: "Supabase Auth and PostgREST (server-side)",
-        remainingLegacyFunctions: ["chat", "models", "stt", "admin", "reviewer", "dataset-export", "pollinations"],
+        nativeFreeAiRoutes: ["chat", "reply", "models", "image"],
+        unsupportedFreeAiFeatures: ["vision", "speech-transcription", "audio-synthesis", "video-generation"],
+        remainingLegacyFunctions: ["admin", "reviewer", "dataset-export"],
       });
     }
 
     if (pathname.startsWith("/v1/auth/")) {
       return handleAuthRoute(request, env, pathname);
+    }
+    if (pathname === "/v1/ai/chat" || pathname === "/v1/ai/reply" || pathname === "/v1/ai/lens") {
+      return handleChatRoute(request, env);
+    }
+    if (pathname === "/v1/ai/models") {
+      return handleModelsRoute(request);
+    }
+    if (pathname === "/v1/ai/transcribe" || pathname === "/v1/ai/stt") {
+      return json(request, {
+        error: "Speech transcription is not currently available through a verified free provider. No paid fallback was attempted.",
+        code: "free_provider_unavailable",
+      }, 501);
     }
     if (
       pathname.startsWith("/v1/users/") ||
@@ -92,19 +102,8 @@ export default {
       return handleDataRoute(request, env, pathname, url);
     }
 
-    const aiFunction = AI_FUNCTIONS[pathname];
-    if (aiFunction) {
-      if (aiFunction === "models" && request.method === "GET") {
-        return proxyInternalFunction(request, env, aiFunction, "", url.search);
-      }
-      if (request.method !== "POST") {
-        return json(request, { error: "Method not allowed" }, 405);
-      }
-      return proxyInternalFunction(request, env, aiFunction, "", url.search);
-    }
-
     if (pathname === "/v1/tools/generate" && request.method === "POST") {
-      return proxyInternalFunction(request, env, "pollinations", "", url.search);
+      return handleToolsGenerateRoute(request, env);
     }
     if (pathname === "/v1/search" || pathname.startsWith("/v1/search/")) {
       return handleSearchRoute(request, env, url);

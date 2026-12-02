@@ -146,6 +146,10 @@ async function fetchWebResults(query, limit = 12) {
   }));
 }
 
+export async function searchWeb(query, limit = 8) {
+  return fetchWebResults(query, Math.min(Math.max(limit, 1), 12));
+}
+
 async function fetchImageResults(query, limit = 24) {
   const html = await fetchText(
     `https://www.bing.com/images/search?q=${encodeURIComponent(query)}&form=HDRSC2&first=1&mkt=en-US`,

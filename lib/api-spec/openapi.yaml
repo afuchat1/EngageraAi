@@ -219,6 +219,9 @@ paths:
       operationId: listConversations
       tags: [conversations]
       summary: List conversations for the current user or guest session
+      security:
+        - BearerAuth: []
+        - GuestSessionAuth: []
       parameters:
         - in: header
           name: x-guest-session-id
@@ -240,6 +243,9 @@ paths:
       operationId: deleteConversation
       tags: [conversations]
       summary: Delete a conversation
+      security:
+        - BearerAuth: []
+        - GuestSessionAuth: []
       parameters:
         - in: path
           name: id
@@ -266,6 +272,9 @@ paths:
       operationId: getConversationMessages
       tags: [conversations]
       summary: Get all messages in a conversation
+      security:
+        - BearerAuth: []
+        - GuestSessionAuth: []
       parameters:
         - in: path
           name: id
@@ -324,7 +333,7 @@ components:
           type: string
         category:
           type: string
-          enum: [lite, pro, reason, code, vision, voice]
+          enum: [lite, pro, reason, code, vision, voice, image]
         contextWindow:
           type: integer
         available:

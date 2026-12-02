@@ -248,7 +248,7 @@ function serviceHeaders(env, prefer) {
   return headers;
 }
 
-async function dbRequest(env, path, options = {}) {
+export async function dbRequest(env, path, options = {}) {
   const base = getSupabaseUrl(env);
   if (!base) throw new Error("SUPABASE_URL is not configured");
   const headers = serviceHeaders(env, options.prefer);
@@ -307,6 +307,37 @@ async function authForData(request, env, { allowGuest = false } = {}) {
   }
   const guestId = request.headers.get("X-Guest-Session-Id");
   if (allowGuest && validGuestId(guestId)) return { guestId };
+  return { response: json(request, { error: "Authentication required" }, 401) };
+}
+
+export async function authenticateChatRequest(request, env) {
+  const apiKey = request.headers.get("X-Engagera-API-Key")?.trim();
+  if (apiKey) {
+    if (!apiKey.startsWith("eng_") || apiKey.length > 160) {
+      return { response: json(request, { error: "Invalid API key", code: "invalid_api_key" }, 401) };
+    }
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(apiKey));
+    const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const result = await dbRequest(
+      env,
+      `engagera_api_keys?select=id,user_id,is_active&id=not.is.null&key_hash=eq.${hash}&limit=1`,
+    );
+    const key = result.data?.[0];
+    if (!result.response.ok || !key?.is_active) {
+      return { response: json(request, { error: "Invalid or revoked API key", code: "invalid_api_key" }, 401) };
+    }
+    return { principal: { type: "api_key", userId: key.user_id, apiKeyId: key.id } };
+  }
+
+  const token = bearerToken(request);
+  if (token) {
+    const auth = await verifiedUser(request, env);
+    if (auth.response) return { response: auth.response };
+    return { principal: { type: "user", userId: auth.user.id, token } };
+  }
+
+  const guestId = request.headers.get("X-Guest-Session-Id");
+  if (validGuestId(guestId)) return { principal: { type: "guest", guestId } };
   return { response: json(request, { error: "Authentication required" }, 401) };
 }
 
@@ -495,12 +526,11 @@ async function handleDocuments(request, env, userId, pathParts) {
     const query = typeof parsed.value.query === "string" ? parsed.value.query.trim().slice(0, 200) : "";
     if (!query) return json(request, { error: "query is required" }, 400);
     try {
+      const headers = serviceHeaders(env);
+      headers.set("Content-Type", "application/json");
       const result = await fetch(`${getSupabaseUrl(env)}/rest/v1/rpc/engagera_search_chunks`, {
         method: "POST",
-        headers: new Headers({
-          ...Object.fromEntries(serviceHeaders(env)),
-          "Content-Type": "application/json",
-        }),
+        headers,
         body: JSON.stringify({
           p_user_id: userId,
           p_query: query,
@@ -781,19 +811,31 @@ export async function handleDataRoute(request, env, pathname, url) {
   if (route === "usage") return handleUsage(request, env, userId, rest, url);
   if (route === "dashboard" && rest[0] === "stats" && request.method === "GET") {
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
-    const [usage, keys, conversations] = await Promise.all([
-      dbRequest(env, `engagera_usage_records?select=total_tokens&${ownedFilter(userId)}&created_at=gte.${since}`).catch(() => null),
+    const [usage, recent, keys] = await Promise.all([
+      dbRequest(env, `engagera_usage_records?select=model,total_tokens,created_at&${ownedFilter(userId)}&created_at=gte.${since}`).catch(() => null),
+      dbRequest(env, `engagera_usage_records?select=model,total_tokens,created_at&${ownedFilter(userId)}&order=created_at.desc&limit=10`).catch(() => null),
       dbRequest(env, `engagera_api_keys?select=id,is_active&${ownedFilter(userId)}`).catch(() => null),
-      dbRequest(env, `engagera_conversations?select=id&${ownedFilter(userId)}`).catch(() => null),
     ]);
-    if (!usage?.response.ok || !keys?.response.ok || !conversations?.response.ok) {
+    if (!usage?.response.ok || !recent?.response.ok || !keys?.response.ok) {
       return json(request, { error: "Could not load dashboard statistics" }, 502);
     }
+    const usageRows = Array.isArray(usage.data) ? usage.data : [];
+    const modelCounts = new Map();
+    for (const row of usageRows) {
+      const model = row.model || "unknown";
+      modelCounts.set(model, (modelCounts.get(model) || 0) + 1);
+    }
+    const topModel = [...modelCounts.entries()].sort((left, right) => right[1] - left[1])[0]?.[0] ?? null;
     return json(request, {
-      totalTokens: (usage.data || []).reduce((sum, row) => sum + (Number(row.total_tokens) || 0), 0),
-      totalRequests: (usage.data || []).length,
-      activeApiKeys: (keys.data || []).filter((row) => row.is_active).length,
-      totalConversations: (conversations.data || []).length,
+      activeKeys: (keys.data || []).filter((row) => row.is_active).length,
+      totalRequests: usageRows.length,
+      totalTokensThisMonth: usageRows.reduce((sum, row) => sum + (Number(row.total_tokens) || 0), 0),
+      topModel,
+      recentActivity: (Array.isArray(recent.data) ? recent.data : []).map((row) => ({
+        model: row.model || "unknown",
+        tokens: Number(row.total_tokens) || 0,
+        createdAt: row.created_at,
+      })),
     });
   }
   return json(request, { error: "Not found" }, 404);
