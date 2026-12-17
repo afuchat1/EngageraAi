@@ -9,9 +9,15 @@ interface PublicLayoutProps {
 }
 
 export default function PublicLayout({ children }: PublicLayoutProps) {
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
   const { user, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const handleSignOut = async () => {
+    await signOut();
+    setMobileOpen(false);
+    setLocation("/");
+  };
 
   const navLinks = [
     { href: "/", label: "Chat" },
@@ -43,14 +49,24 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
               </Link>
             ))}
             {user && (
-              <Link
-                href="/usage"
-                className={`transition-colors ${
-                  location === "/usage" ? "text-white" : "text-white/40 hover:text-white"
-                }`}
-              >
-                Usage
-              </Link>
+              <>
+                <Link
+                  href="/dashboard"
+                  className={`transition-colors ${
+                    location === "/dashboard" ? "text-white" : "text-white/40 hover:text-white"
+                  }`}
+                >
+                  Dashboard
+                </Link>
+                <Link
+                  href="/usage"
+                  className={`transition-colors ${
+                    location === "/usage" ? "text-white" : "text-white/40 hover:text-white"
+                  }`}
+                >
+                  Usage
+                </Link>
+              </>
             )}
           </nav>
 
@@ -66,7 +82,7 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
                   <span className="max-w-[140px] truncate">{user.email}</span>
                 </div>
                 <button
-                  onClick={() => signOut()}
+                  onClick={handleSignOut}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-white/40 hover:text-white transition-colors rounded-lg hover:bg-white/[0.06]"
                 >
                   <LogOut className="w-3.5 h-3.5" />
@@ -126,11 +142,30 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
               </Link>
             ))}
             {user && (
-              <Link href="/usage" onClick={() => setMobileOpen(false)}>
-                <div className="px-3 py-2.5 rounded-xl text-sm font-medium text-white/50 hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer">
-                  Usage
-                </div>
-              </Link>
+              <>
+                <Link href="/dashboard" onClick={() => setMobileOpen(false)}>
+                  <div
+                    className={`px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+                      location === "/dashboard"
+                        ? "text-white bg-white/[0.07]"
+                        : "text-white/50 hover:text-white hover:bg-white/[0.05]"
+                    }`}
+                  >
+                    Dashboard
+                  </div>
+                </Link>
+                <Link href="/usage" onClick={() => setMobileOpen(false)}>
+                  <div
+                    className={`px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+                      location === "/usage"
+                        ? "text-white bg-white/[0.07]"
+                        : "text-white/50 hover:text-white hover:bg-white/[0.05]"
+                    }`}
+                  >
+                    Usage
+                  </div>
+                </Link>
+              </>
             )}
 
             {/* Mobile auth section */}
@@ -142,7 +177,7 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
                     <span className="truncate">{user.email}</span>
                   </div>
                   <button
-                    onClick={() => { signOut(); setMobileOpen(false); }}
+                    onClick={handleSignOut}
                     className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-white/50 hover:text-white hover:bg-white/[0.05] transition-colors"
                   >
                     <LogOut className="w-3.5 h-3.5" />
@@ -156,13 +191,13 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
                       Sign in
                     </div>
                   </Link>
-                  <a
+                  <Link
                     href="/sign-up"
                     onClick={() => setMobileOpen(false)}
                     className="block px-3 py-2.5 rounded-xl text-sm font-semibold text-black bg-white hover:bg-white/90 transition-colors text-center"
                   >
                     Get started with Engagera
-                  </a>
+                  </Link>
                 </>
               )}
             </div>

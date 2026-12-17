@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 import PublicLayout from "@/components/layout/PublicLayout";
 import { logoSrc } from "@/lib/assets";
 import { useSEO } from "@/hooks/useSEO";
+import { safeReturnTo } from "@/lib/redirect";
 
 export default function SignUp() {
   useSEO({
@@ -23,10 +24,12 @@ export default function SignUp() {
     e.preventDefault();
     setError(null);
     setLoading(true);
-    const { error: authError } = await signUp(email, password);
+    const { data, error: authError } = await signUp(email, password);
     if (authError) {
       setError(authError.message);
       setLoading(false);
+    } else if (data?.session) {
+      setLocation(safeReturnTo(window.location.search) || "/dashboard");
     } else {
       setDone(true);
     }
@@ -54,7 +57,7 @@ export default function SignUp() {
               </p>
               <button
                 onClick={() => {
-                  const returnTo = new URLSearchParams(window.location.search).get("returnTo");
+                  const returnTo = safeReturnTo(window.location.search);
                   setLocation(returnTo ? `/sign-in?returnTo=${encodeURIComponent(returnTo)}` : "/sign-in");
                 }}
                 className="mt-5 w-full py-2.5 bg-white text-black text-sm font-semibold rounded-xl hover:bg-white/90 transition-colors"

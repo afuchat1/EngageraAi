@@ -29,17 +29,21 @@ import AdminStorage from "./pages/admin/storage";
 import Generate from "./pages/generate";
 import NotFound from "@/pages/not-found";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+import { safeReturnTo } from "@/lib/redirect";
 
 const queryClient = new QueryClient();
 
 const API_V1 = API_BASE;
 const AI_V1 = AI_API_BASE;
-const PUBLIC_AUTH_ROUTES = new Set([
+const PUBLIC_ROUTES = new Set([
+  "/",
+  "/docs",
   "/sign-in",
   "/sign-up",
   "/forgot-password",
   "/reset-password",
 ]);
+const AUTH_ONLY_ROUTES = new Set(["/sign-in", "/sign-up"]);
 
 setAuthTokenGetter(getAccessToken);
 setFallbackBearerToken(null);
@@ -96,19 +100,28 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const [location, setLocation] = useLocation();
   const pathname = location.split("?")[0] || "/";
-  const isPublicAuthRoute = PUBLIC_AUTH_ROUTES.has(pathname);
+  const search = location.includes("?") ? location.slice(location.indexOf("?")) : "";
+  const isPublicRoute = PUBLIC_ROUTES.has(pathname);
+  const isAuthOnlyRoute = AUTH_ONLY_ROUTES.has(pathname);
 
   useEffect(() => {
-    if (!loading && !user && !isPublicAuthRoute) {
+    if (loading) return;
+    if (!user && !isPublicRoute) {
       setLocation(`/sign-in?returnTo=${encodeURIComponent(location)}`);
+    } else if (user && isAuthOnlyRoute) {
+      setLocation(safeReturnTo(search) || "/dashboard");
     }
-  }, [isPublicAuthRoute, loading, location, setLocation, user]);
+  }, [isPublicRoute, isAuthOnlyRoute, loading, location, search, setLocation, user]);
 
   if (loading) {
     return <div className="min-h-screen bg-black" aria-busy="true" />;
   }
 
-  if (!user && !isPublicAuthRoute) {
+  if (!user && !isPublicRoute) {
+    return null;
+  }
+
+  if (user && isAuthOnlyRoute) {
     return null;
   }
 

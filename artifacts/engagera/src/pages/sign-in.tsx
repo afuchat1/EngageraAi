@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 import PublicLayout from "@/components/layout/PublicLayout";
 import { logoSrc } from "@/lib/assets";
 import { useSEO } from "@/hooks/useSEO";
+import { safeReturnTo } from "@/lib/redirect";
 
 export default function SignIn() {
   useSEO({
@@ -27,8 +28,7 @@ export default function SignIn() {
       setError(authError.message);
       setLoading(false);
     } else {
-      const returnTo = new URLSearchParams(window.location.search).get("returnTo");
-      setLocation(returnTo || "/dashboard");
+      setLocation(safeReturnTo(window.location.search) || "/dashboard");
     }
   };
 
