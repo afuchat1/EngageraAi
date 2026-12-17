@@ -6,7 +6,7 @@ import { EngageraAuthError, EngageraError, EngageraRateLimitError } from "./erro
 import type { EngageraClientOptions } from "./types.js";
 
 export const DEFAULT_BASE_URL =
-  "https://engagera.afuchat.com/v1";
+  "https://api.afuchat.com/v1/ai";
 export const DEFAULT_AI_BASE_URL =
   "https://api.afuchat.com/v1/ai";
 

@@ -1,6 +1,6 @@
 # Engagera API Worker
 
-The Worker serves non-AI Engagera endpoints on `engagera.afuchat.com/v1/*` and the AI namespace on `api.afuchat.com/v1/ai/*`. It keeps Supabase Auth and PostgREST server-side. It must not capture `api.afuchat.com` routes outside `/v1/ai/*`.
+The Worker publishes the whole Engagera API on `https://api.afuchat.com/v1/ai/*`: AI routes keep that path, and auth, data, search and legacy functions are served under the same prefix. Supabase is used only server-side as the database and auth store — it is never a client-facing base URL. It must not capture `api.afuchat.com` routes outside `/v1/ai/*`.
 
 ## Free inference policy
 

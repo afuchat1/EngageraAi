@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export const API_BASE = 'https://engagera.afuchat.com/v1';
+export const API_BASE = 'https://api.afuchat.com/v1/ai';
 export const AI_API_BASE = 'https://api.afuchat.com/v1/ai';
 
 export interface EngageraUser {
@@ -80,7 +80,7 @@ async function responseJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const payload = data as Record<string, unknown>;
     throw Object.assign(
-      new Error(String(payload.message ?? payload.error_description ?? payload.error ?? `Request failed (${response.status})`)),
+      new Error(String(payload.message ?? payload.msg ?? payload.error_description ?? payload.error ?? `Request failed (${response.status})`)),
       { status: response.status, data },
     );
   }

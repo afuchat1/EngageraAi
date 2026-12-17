@@ -29,7 +29,8 @@ export function corsHeaders(request) {
         host.endsWith(".afuchat.com") ||
         host.endsWith(".engagera.ai") ||
         host.endsWith(".vercel.app") ||
-        host.endsWith(".replit.dev")
+        host.endsWith(".replit.dev") ||
+        host.endsWith(".base44-preview.app")
       ) {
         headers.set("Access-Control-Allow-Origin", origin);
       }

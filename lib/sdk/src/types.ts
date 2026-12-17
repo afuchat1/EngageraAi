@@ -156,7 +156,7 @@ export interface EngageraClientOptions {
   /** Your Engagera API key (starts with `eng_`). */
   apiKey: string;
   /**
-   * Override the non-AI base URL. Defaults to engagera.afuchat.com/v1.
+   * Override the API base URL. Defaults to api.afuchat.com/v1/ai.
    * When supplied without `aiBaseUrl`, the SDK uses `${baseUrl}/ai` for AI
    * routes. Useful for self-hosted deployments or local testing.
    */

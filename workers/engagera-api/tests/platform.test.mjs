@@ -133,6 +133,38 @@ test("does not capture non-Engagera API routes on api.afuchat.com", async () => 
   assert.equal(called, false);
 });
 
+test("serves data routes through the public /v1/ai prefix", async () => {
+  let called = false;
+  globalThis.fetch = async () => {
+    called = true;
+    throw new Error("unexpected network request");
+  };
+  const request = new Request("https://api.afuchat.com/v1/ai/conversations");
+
+  const result = await worker.fetch(request, env);
+
+  assert.equal(result.status, 401);
+  assert.equal(called, false);
+});
+
+test("serves auth routes through the public /v1/ai prefix", async () => {
+  let authUrl = null;
+  globalThis.fetch = async (input) => {
+    authUrl = new URL(input);
+    return response({ code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" }, 400);
+  };
+  const request = new Request("https://api.afuchat.com/v1/ai/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "person@example.com", password: "wrong-password" }),
+  });
+
+  const result = await worker.fetch(request, env);
+
+  assert.equal(result.status, 400);
+  assert.equal(authUrl.pathname, "/auth/v1/token");
+});
+
 test("streams provider chunks and removes hidden reasoning before sending output", async () => {
   const calls = [];
   const frames = [
