@@ -38,11 +38,11 @@ function faviconFor(value) {
   return host ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64` : "";
 }
 
-async function fetchText(url, headers = {}) {
+async function fetchText(url, headers = {}, timeoutMs = FETCH_TIMEOUT_MS) {
   try {
     const response = await fetch(url, {
       headers: { "User-Agent": USER_AGENT, ...headers },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       redirect: "follow",
     });
     if (!response.ok) return null;
@@ -124,8 +124,30 @@ function resolveSearchHref(href) {
   }
 }
 
-async function fetchWebResults(query, limit = 12) {
-  const html = await fetchText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`);
+async function fetchBingResults(query, limit, timeoutMs) {
+  const xml = await fetchText(
+    `https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}`,
+    { Accept: "application/rss+xml, application/xml, text/xml, */*" },
+    timeoutMs,
+  );
+  if (!xml) return [];
+  return parseRssFeed(xml, "Bing").slice(0, limit).map((item) => ({
+    url: item.url,
+    title: item.title,
+    description: item.description,
+    age: item.age,
+    favicon: faviconFor(item.url),
+    thumbnail: item.thumbnail ?? null,
+  }));
+}
+
+async function fetchWebResults(query, limit = 12, { timeoutMs = FETCH_TIMEOUT_MS } = {}) {
+  // Bing is the primary source: DuckDuckGo's HTML endpoint answers with a
+  // bot-block page from datacenter IPs, which silently produced no results.
+  const bing = await fetchBingResults(query, limit, timeoutMs).catch(() => []);
+  if (bing.length) return bing;
+
+  const html = await fetchText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {}, timeoutMs);
   if (!html) return [];
   const titles = [];
   const titleRe = /<a[^>]+class="result__a"[^>]+href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g;
@@ -146,8 +168,100 @@ async function fetchWebResults(query, limit = 12) {
   }));
 }
 
-export async function searchWeb(query, limit = 8) {
-  return fetchWebResults(query, Math.min(Math.max(limit, 1), 12));
+export async function searchWeb(query, limit = 8, { timeoutMs = FETCH_TIMEOUT_MS } = {}) {
+  return fetchWebResults(query, Math.min(Math.max(limit, 1), 12), { timeoutMs });
+}
+
+const PAGE_CONTENT_TIMEOUT_MS = 2_500;
+const MAX_PAGE_CONTENT_CHARS = 2_000;
+const REFERENCE_USER_AGENT = "EngageraBot/1.0 (https://engagera.afuchat.com)";
+
+/**
+ * Look the question up on Wikipedia and return the article's plain-text
+ * extract. Reference text is already clean and authoritative, so it anchors
+ * answers that a general web result only approximates.
+ */
+export async function fetchReferenceSummary(query, { timeoutMs = PAGE_CONTENT_TIMEOUT_MS, maxChars = 2_000 } = {}) {
+  const text = String(query ?? "").trim().slice(0, 300);
+  if (!text) return null;
+  // Wikimedia rejects a generic browser User-Agent from datacenter IPs with
+  // 429, and its policy asks for an identifying one.
+  const headers = { Accept: "application/json", "User-Agent": REFERENCE_USER_AGENT };
+  try {
+    const searchRaw = await fetchText(
+      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(text)}&format=json&srlimit=1&origin=*`,
+      headers,
+      timeoutMs,
+    );
+    const title = searchRaw ? JSON.parse(searchRaw)?.query?.search?.[0]?.title : "";
+    if (!title) return null;
+
+    const extractRaw = await fetchText(
+      `https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exchars=${maxChars + 200}&format=json&redirects=1&titles=${encodeURIComponent(title)}`,
+      headers,
+      timeoutMs,
+    );
+    const page = extractRaw ? Object.values(JSON.parse(extractRaw)?.query?.pages ?? {})[0] : null;
+    const content = typeof page?.extract === "string" ? page.extract.trim().slice(0, maxChars) : "";
+    if (!page?.title || content.length < 200) return null;
+    return {
+      title: page.title,
+      url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, "_"))}`,
+      content,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reduce an HTML document to its readable body text. Page chrome (scripts,
+ * styles, navigation, headers, footers, forms) is dropped so only the article
+ * content is handed to the model.
+ */
+export function extractReadableText(html) {
+  const source = String(html ?? "");
+  const main = source.match(/<(article|main)\b[\s\S]*?<\/\1>/i)?.[0];
+  const body = main && main.length > 500 ? main : source;
+  return decodeEntities(
+    body
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<(script|style|noscript|svg|form|nav|header|footer|aside|iframe|template)\b[\s\S]*?<\/\1>/gi, " ")
+      // A truncated document can end inside one of those blocks; drop the
+      // dangling remainder so stylesheet or script text never reaches the model.
+      .replace(/<(script|style|noscript|svg|form|nav|header|footer|aside|iframe|template)\b[^>]*>[\s\S]*$/i, " ")
+      .replace(/<[^>]+>/g, " "),
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Fetch the actual page behind the top search results, in parallel and within
+ * a fixed budget, so answers come from real page contents instead of a snippet.
+ */
+export async function fetchPageContents(sources, {
+  limit = 3,
+  maxChars = MAX_PAGE_CONTENT_CHARS,
+  timeoutMs = PAGE_CONTENT_TIMEOUT_MS,
+} = {}) {
+  const picks = (Array.isArray(sources) ? sources : [])
+    .filter((source) => source && typeof source.url === "string" && /^https?:\/\//i.test(source.url))
+    .slice(0, Math.max(limit, 0));
+  if (picks.length === 0) return [];
+
+  const results = await Promise.allSettled(picks.map(async (source) => {
+    const html = await fetchText(source.url, { Accept: "text/html,application/xhtml+xml" }, timeoutMs);
+    return {
+      url: source.url,
+      title: typeof source.title === "string" ? source.title : "",
+      content: html ? extractReadableText(html).slice(0, maxChars) : "",
+    };
+  }));
+
+  return results
+    .filter((result) => result.status === "fulfilled" && result.value.content.length >= 200)
+    .map((result) => result.value);
 }
 
 async function fetchImageResults(query, limit = 24) {

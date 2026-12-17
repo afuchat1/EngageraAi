@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import worker from "../src/index.js";
+
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+const env = {
+  SUPABASE_URL: "https://project.invalid",
+  SUPABASE_ANON_KEY: "anon-test-key",
+  SUPABASE_SERVICE_ROLE_KEY: "service-test-key",
+  OPENROUTER_API_KEY: "test-openrouter",
+  OPENROUTER_FREE_MODEL: "vendor/model:free",
+};
+
+const PAGE_SENTENCE = "Uganda's digital ID rollout begins in Kampala in March 2027.";
+const REFERENCE_SENTENCE = "A national digital ID is a government-issued identity credential.";
+
+function rssFeed() {
+  return `<?xml version="1.0" encoding="utf-8" ?><rss version="2.0"><channel>
+    <item><title>Digital ID rollout announced</title>
+      <link>https://news.example/digital-id</link>
+      <description>Short search snippet about the rollout.</description></item>
+  </channel></rss>`;
+}
+
+function pageHtml() {
+  return `<html><body><nav>Home About</nav><article>
+    <h1>Digital ID rollout</h1>
+    <p>${PAGE_SENTENCE}</p>
+    <p>${"The first phase covers 2.1 million residents. ".repeat(8)}</p>
+  </article><footer>Copyright</footer></body></html>`;
+}
+
+test("web search grounds the prompt in real page contents", async () => {
+  const chatBodies = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.includes("bing.com/search")) {
+      return new Response(rssFeed(), { status: 200, headers: { "Content-Type": "application/rss+xml" } });
+    }
+    if (url.includes("en.wikipedia.org") && url.includes("list=search")) {
+      return new Response(JSON.stringify({ query: { search: [{ title: "Digital ID" }] } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.includes("en.wikipedia.org") && url.includes("prop=extracts")) {
+      return new Response(JSON.stringify({
+        query: {
+          pages: {
+            1: {
+              title: "Digital ID",
+              extract: `${REFERENCE_SENTENCE} ${"The programme is run by the Ministry of ICT. ".repeat(6)}`,
+            },
+          },
+        },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url === "https://news.example/digital-id") {
+      return new Response(pageHtml(), { status: 200, headers: { "Content-Type": "text/html" } });
+    }
+    if (url.includes("openrouter.ai")) {
+      chatBodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({
+        choices: [{ message: { role: "assistant", content: `Per the source, ${PAGE_SENTENCE}` } }],
+        usage: { prompt_tokens: 20, completion_tokens: 10 },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.includes("/rest/v1/")) {
+      return new Response(JSON.stringify([{ id: 7 }]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  };
+
+  const response = await worker.fetch(new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Guest-Session-Id": "6f1d2c3b-4a59-4e8d-9c7b-1a2b3c4d5e6f",
+    },
+    body: JSON.stringify({
+      messages: [{ role: "user", content: "When does the digital ID rollout start?" }],
+      model: "engagera-auto",
+      useAfuBot: true,
+      stream: false,
+    }),
+  }), env);
+
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.ok(payload.message.content.includes(PAGE_SENTENCE));
+
+  const systemPrompt = chatBodies[0].messages[0].content;
+  assert.ok(systemPrompt.includes(PAGE_SENTENCE), "page body text reaches the model");
+  assert.ok(systemPrompt.includes("https://news.example/digital-id"), "the source URL is cited");
+  assert.equal(systemPrompt.includes("Short search snippet about the rollout."), false, "snippet is replaced by page content");
+  assert.ok(systemPrompt.includes(REFERENCE_SENTENCE), "reference extract reaches the model");
+  assert.ok(systemPrompt.includes("https://en.wikipedia.org/wiki/Digital_ID"), "reference URL is cited");
+  assert.deepEqual(chatBodies[0].reasoning, { enabled: false }, "reasoning is off for a faster first token");
+});

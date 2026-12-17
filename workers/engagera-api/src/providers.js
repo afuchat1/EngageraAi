@@ -49,10 +49,9 @@ const OPENAI_COMPATIBLE = {
   openrouter: {
     url: "https://openrouter.ai/api/v1/chat/completions",
     key: "OPENROUTER_API_KEY",
-    enabled: (env, vision) => {
-      const model = vision ? env.OPENROUTER_FREE_VISION_MODEL : env.OPENROUTER_FREE_MODEL;
-      return typeof model === "string" && model.endsWith(":free");
-    },
+    // The free-model requirement is enforced in modelFor(), which resolves the
+    // per-mode model (vision, lite, default) and rejects anything not `:free`.
+    enabled: () => true,
   },
   cerebras: {
     url: "https://api.cerebras.ai/v1/chat/completions",
@@ -72,8 +71,19 @@ function modelFor(providerId, env, modelAlias, vision) {
     return TEXT_MODELS.huggingface[vision ? "vision" : modelAlias === "engagera-lite" ? "lite" : "default"];
   }
   if (providerId === "openrouter") {
-    const model = vision ? env.OPENROUTER_FREE_VISION_MODEL : env.OPENROUTER_FREE_MODEL;
-    return typeof model === "string" && model.endsWith(":free") ? model : null;
+    // Lite answers on the fastest free model; every other mode uses the
+    // stronger default one. Both must stay on the free tier.
+    const liteOverride = typeof env.OPENROUTER_FREE_LITE_MODEL === "string"
+      ? env.OPENROUTER_FREE_LITE_MODEL.trim()
+      : "";
+    const configured = vision
+      ? env.OPENROUTER_FREE_VISION_MODEL
+      : modelAlias === "engagera-lite" && liteOverride
+        ? liteOverride
+        : env.OPENROUTER_FREE_MODEL;
+    return typeof configured === "string" && configured.trim().endsWith(":free")
+      ? configured.trim()
+      : null;
   }
   if (vision) return TEXT_MODELS[providerId]?.vision ?? null;
   return TEXT_MODELS[providerId]?.[modelAlias === "engagera-lite" ? "lite" : "default"] ?? null;
@@ -97,7 +107,18 @@ export function getFreeProviders(env, { vision = false, modelAlias = "engagera-p
     const config = OPENAI_COMPATIBLE[id];
     if (!env[config.key] || !config.enabled(env, vision)) continue;
     const model = modelFor(id, env, modelAlias, vision);
-    if (model) providers.push({ id, model, kind: "openai-compatible", url: config.url, apiKey: env[config.key] });
+    if (!model) continue;
+    providers.push({
+      id,
+      model,
+      kind: "openai-compatible",
+      url: config.url,
+      apiKey: env[config.key],
+      // OpenRouter free endpoints think before answering unless reasoning is
+      // turned off, which delays the first visible token by seconds. Reasoning
+      // mode keeps it on; every other mode answers directly.
+      ...(id === "openrouter" ? { reasoningOff: modelAlias !== "engagera-reason" } : {}),
+    });
   }
   return providers;
 }
@@ -221,14 +242,22 @@ export async function fetchFreeCompletion(env, provider, messages, { stream, sig
   };
   if (provider.kind === "workers-ai") return fetchCloudflare(env, provider, body);
 
-  return fetch(provider.url, {
+  const send = (extra = {}) => fetch(provider.url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Accept: stream ? "text/event-stream" : "application/json",
       ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, ...extra }),
     signal,
   });
+
+  const response = await send(provider.reasoningOff ? { reasoning: { enabled: false } } : {});
+  if (!provider.reasoningOff || response.status !== 400) return response;
+  // Some free endpoints require reasoning and reject the opt-out. Retry once
+  // without it so a model change cannot take chat down.
+  const detail = await response.clone().text().catch(() => "");
+  if (!/reasoning is mandatory/i.test(detail)) return response;
+  return send();
 }

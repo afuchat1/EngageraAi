@@ -35,6 +35,12 @@ Set API keys only as server-side Worker secrets. The free-tier flags are explici
 
 Vision and transcription are exposed only when a compatible free provider is configured. Image generation uses the keyless free image endpoint. Audio synthesis and video generation are not available.
 
+## Speed and web grounding
+
+- OpenRouter requests turn reasoning off (`reasoning: { enabled: false }`) except in `engagera-reason`, so the first token is not hidden behind seconds of hidden thinking. `OPENROUTER_FREE_LITE_MODEL` serves `engagera-lite` on the fastest free endpoint; `OPENROUTER_FREE_MODEL` serves the other modes.
+- Web search, private context and document lookup run in parallel, web search has a 3 s budget and page reads a 2.5 s budget, so one slow source cannot hold the answer.
+- Web search reads Bing RSS. DuckDuckGo's HTML endpoint answers datacenter IPs with a bot-block page, so it is only the fallback. The top result pages are then fetched and reduced to readable article text, so answers are grounded in page contents rather than snippets, and a Wikipedia extract (requested with an identifying User-Agent) anchors factual questions.
+
 ## Local checks
 
 Run `node --test` from this directory. The tests mock provider and Supabase requests; they do not make live inference requests or deploy the Worker.
