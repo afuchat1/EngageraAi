@@ -17,10 +17,10 @@ test("uses only explicitly free-tier or free-model provider routes", () => {
   });
 
   assert.deepEqual(providers.map(({ id }) => id), [
+    "openrouter",
     "huggingface",
     "groq",
     "nvidia",
-    "openrouter",
     "cerebras",
     "cloudflare",
     "pollinations",

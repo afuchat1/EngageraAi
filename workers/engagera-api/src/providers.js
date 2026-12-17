@@ -1,4 +1,4 @@
-const PROVIDER_ORDER = ["huggingface", "groq", "nvidia", "openrouter", "cerebras", "cloudflare", "pollinations"];
+const PROVIDER_ORDER = ["openrouter", "huggingface", "groq", "nvidia", "cerebras", "cloudflare", "pollinations"];
 
 const TEXT_MODELS = {
   huggingface: {
