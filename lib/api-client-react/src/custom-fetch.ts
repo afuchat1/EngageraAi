@@ -20,6 +20,16 @@ let _authTokenGetter: AuthTokenGetter | null = null;
 let _guestSessionId: string | null = null;
 let _fallbackBearerToken: string | null = null;
 let _urlMapper: ((path: string) => string) | null = null;
+let _unauthorizedHandler: AuthTokenGetter | null = null;
+
+/**
+ * Register a handler that renews the session when a request is rejected with
+ * 401. It returns a fresh access token, and the request is retried once.
+ * Pass `null` to clear.
+ */
+export function setUnauthorizedHandler(handler: AuthTokenGetter | null): void {
+  _unauthorizedHandler = handler;
+}
 
 /**
  * Set a URL mapper that rewrites relative paths before fetch.
@@ -390,6 +400,7 @@ export async function customFetch<T = unknown>(
   }
 
   // Attach bearer token when no Authorization header has been explicitly provided.
+  let bearerAttached = false;
   if (!headers.has("authorization")) {
     let bearer: string | null = null;
     if (_authTokenGetter) {
@@ -401,6 +412,7 @@ export async function customFetch<T = unknown>(
     }
     if (bearer) {
       headers.set("authorization", `Bearer ${bearer}`);
+      bearerAttached = true;
     }
   }
 
@@ -413,7 +425,17 @@ export async function customFetch<T = unknown>(
 
   const requestInfo = { method, url: resolveUrl(input) };
 
-  const response = await fetch(input, { ...init, method, headers });
+  let response = await fetch(input, { ...init, method, headers });
+
+  // An expired access token renews once and replays the request, so a rotating
+  // session never surfaces as a sign-out.
+  if (response.status === 401 && bearerAttached && _unauthorizedHandler) {
+    const renewed = await _unauthorizedHandler();
+    if (renewed) {
+      headers.set("authorization", `Bearer ${renewed}`);
+      response = await fetch(input, { ...init, method, headers });
+    }
+  }
 
   if (!response.ok) {
     const errorData = await parseErrorBody(response, method);

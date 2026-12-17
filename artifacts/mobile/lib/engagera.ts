@@ -25,9 +25,33 @@ type AuthListener = (event: AuthEvent, session: EngageraSession | null) => void;
 
 const SESSION_KEY = 'engagera.session.v1';
 const GUEST_KEY = 'engagera.guest.v1';
+// Refresh this many seconds before the access token expires so a request never
+// leaves with a token that dies mid-flight.
+const REFRESH_SKEW_SECONDS = 120;
 const listeners = new Set<AuthListener>();
 let sessionCache: EngageraSession | null | undefined;
 let refreshInFlight: Promise<EngageraSession | null> | null = null;
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Only a rejected refresh token means the session is really gone; a network
+// blip or a 5xx must never sign the user out.
+function isRejectedSession(error: unknown): boolean {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 400 || status === 401 || status === 403;
+}
+
+function scheduleRefresh(session: EngageraSession | null): void {
+  if (refreshTimer) {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+  if (!session?.refresh_token) return;
+  const secondsLeft = session.expires_at - Math.floor(Date.now() / 1000) - REFRESH_SKEW_SECONDS;
+  const delay = Math.min(Math.max(secondsLeft, 5) * 1000, 2_000_000_000);
+  refreshTimer = setTimeout(() => {
+    void refreshSession();
+  }, delay);
+}
 
 export function apiUrl(path: string): string {
   return `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
@@ -72,6 +96,7 @@ async function storeSession(session: EngageraSession | null, event: AuthEvent): 
   sessionCache = session;
   if (session) await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(session));
   else await AsyncStorage.removeItem(SESSION_KEY);
+  scheduleRefresh(session);
   for (const listener of listeners) listener(event, session);
 }
 
@@ -96,14 +121,20 @@ async function request<T>(path: string, init: RequestInit = {}, accessToken?: st
 }
 
 export async function getSession(): Promise<EngageraSession | null> {
-  return readStoredSession();
+  const session = await readStoredSession();
+  scheduleRefresh(session);
+  return session;
 }
 
 export async function getAccessToken(): Promise<string | null> {
   const session = await getSession();
   if (!session) return null;
-  if (session.expires_at > Math.floor(Date.now() / 1000) + 60) return session.access_token;
-  return (await refreshSession())?.access_token ?? null;
+  if (session.expires_at > Math.floor(Date.now() / 1000) + REFRESH_SKEW_SECONDS) return session.access_token;
+  const refreshed = await refreshSession();
+  if (refreshed) return refreshed.access_token;
+  // The refresh failed transiently: keep using the current token while it is
+  // still valid instead of dropping the session.
+  return session.expires_at > Math.floor(Date.now() / 1000) ? session.access_token : null;
 }
 
 async function refreshSession(): Promise<EngageraSession | null> {
@@ -120,7 +151,11 @@ async function refreshSession(): Promise<EngageraSession | null> {
       if (!refreshed) throw new Error('The server returned an invalid session');
       await storeSession(refreshed, 'TOKEN_REFRESHED');
       return refreshed;
-    } catch {
+    } catch (error) {
+      if (!isRejectedSession(error)) {
+        console.warn('Engagera session refresh failed; keeping the current session', error);
+        return null;
+      }
       await storeSession(null, 'SIGNED_OUT');
       return null;
     } finally {

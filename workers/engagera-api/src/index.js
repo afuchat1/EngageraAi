@@ -3,7 +3,6 @@ import {
   handleAuthRoute,
   handleDataRoute,
   json,
-  proxyInternalFunction,
 } from "./platform.js";
 import {
   handleChatRoute,
@@ -12,12 +11,7 @@ import {
   handleToolsGenerateRoute,
 } from "./chat.js";
 import { handleSearchRoute } from "./search.js";
-
-const LEGACY_EDGE_ROOTS = [
-  ["/v1/admin", "admin"],
-  ["/v1/reviewer", "reviewer"],
-  ["/v1/dataset-export", "dataset-export"],
-];
+import { handleAdminRoute, handleDatasetExportRoute, handleReviewerRoute } from "./admin.js";
 
 // Routes that are natively part of the AI namespace. Every other /v1/ai/*
 // path is the matching /v1/* handler reached through the public API prefix.
@@ -31,14 +25,6 @@ const AI_NATIVE_ROUTES = new Set([
   "/v1/ai/tools/generate",
   "/v1/ai/healthz",
 ]);
-
-function edgeRoute(pathname, root, functionName) {
-  if (pathname === root) return { functionName, suffix: "" };
-  if (pathname.startsWith(`${root}/`)) {
-    return { functionName, suffix: pathname.slice(root.length) };
-  }
-  return null;
-}
 
 function methodAllowed(request, pathname) {
   if (
@@ -75,8 +61,9 @@ export default {
     }
 
     // Public API base: https://api.afuchat.com/v1/ai/*. Native AI routes keep
-    // their path; auth, data, search and legacy functions are the same
-    // handlers served by stripping the /v1/ai prefix.
+    // their path; auth, data, search, admin, reviewer and dataset-export are
+    // the same handlers served by stripping the /v1/ai prefix. Every route is
+    // served by this Worker — no request is proxied to a Supabase Edge Function.
     const path = isAiPath && !AI_NATIVE_ROUTES.has(pathname)
       ? `/v1${pathname.slice("/v1/ai".length)}`
       : pathname;
@@ -98,7 +85,7 @@ export default {
         nativeFreeAiRoutes: ["chat", "reply", "models", "image", "transcribe", "tools/generate"],
         providerConfiguredFeatures: ["vision", "speech-transcription"],
         unsupportedFreeAiFeatures: ["audio-synthesis", "video-generation"],
-        remainingLegacyFunctions: ["admin", "reviewer", "dataset-export"],
+        edgeFunctions: [],
       });
     }
 
@@ -134,11 +121,14 @@ export default {
       return handleSearchRoute(request, env, url);
     }
 
-    for (const [root, functionName] of LEGACY_EDGE_ROOTS) {
-      const route = edgeRoute(path, root, functionName);
-      if (route) {
-        return proxyInternalFunction(request, env, route.functionName, route.suffix, url.search);
-      }
+    if (path === "/v1/admin" || path.startsWith("/v1/admin/")) {
+      return handleAdminRoute(request, env, path, url);
+    }
+    if (path === "/v1/reviewer" || path.startsWith("/v1/reviewer/")) {
+      return handleReviewerRoute(request, env, path);
+    }
+    if (path === "/v1/dataset-export") {
+      return handleDatasetExportRoute(request, env);
     }
 
     return json(request, { error: "Not found", worker: "engagera-api" }, 404);

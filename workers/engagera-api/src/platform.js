@@ -50,7 +50,7 @@ export function json(request, body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), { status, headers });
 }
 
-function getSupabaseUrl(env) {
+export function getSupabaseUrl(env) {
   return String(env.SUPABASE_URL || "").replace(/\/+$/, "");
 }
 
@@ -97,6 +97,34 @@ async function verifiedUser(request, env) {
   const user = await response.json().catch(() => null);
   if (!user?.id) return { response: json(request, { error: "Invalid or expired session" }, 401) };
   return { user, token };
+}
+
+/**
+ * Requires a verified session belonging to a member of engagera_admins.
+ * Returns { user, token } on success or { response } to short-circuit.
+ */
+export async function requireAdminUser(request, env) {
+  const auth = await requireAuthenticatedUser(request, env);
+  if (auth.response) return auth;
+  try {
+    const headers = serviceHeaders(env);
+    headers.set("Content-Type", "application/json");
+    const result = await fetch(`${getSupabaseUrl(env)}/rest/v1/rpc/engagera_is_admin`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ p_user_id: auth.user.id }),
+    });
+    if (!result.ok) {
+      console.error("Engagera admin check failed", { status: result.status });
+      return { response: json(request, { error: "Admin access check failed" }, 502) };
+    }
+    const isAdmin = await result.json().catch(() => false);
+    if (isAdmin !== true) return { response: json(request, { error: "Admin access required" }, 403) };
+    return auth;
+  } catch (error) {
+    console.error("Engagera admin check error", String(error));
+    return { response: json(request, { error: "Admin service is unavailable" }, 503) };
+  }
 }
 
 export async function requireAuthenticatedUser(request, env) {
@@ -237,7 +265,7 @@ export async function handleAuthRoute(request, env, pathname) {
   return json(request, { error: "Not found" }, 404);
 }
 
-function serviceHeaders(env, prefer) {
+export function serviceHeaders(env, prefer) {
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
   if (!key) throw new Error("SUPABASE_SERVICE_ROLE_KEY is not configured");
   const headers = new Headers({
@@ -269,6 +297,15 @@ export async function dbRequest(env, path, options = {}) {
     }
   }
   return { response, data };
+}
+
+/** Exact row count for a filter, read from PostgREST's Content-Range header. */
+export async function dbCount(env, table, query) {
+  const result = await dbRequest(env, `${table}?${query}&select=id&limit=1`, { prefer: "count=exact" });
+  const range = result.response.headers.get("Content-Range") || "";
+  const total = Number(range.split("/")[1]);
+  if (!result.response.ok) return null;
+  return Number.isFinite(total) ? total : (Array.isArray(result.data) ? result.data.length : 0);
 }
 
 async function scopedQuery(request, env, userId, table, query, options = {}) {
@@ -840,41 +877,4 @@ export async function handleDataRoute(request, env, pathname, url) {
     });
   }
   return json(request, { error: "Not found" }, 404);
-}
-
-export async function proxyInternalFunction(request, env, functionName, pathname, query = "") {
-  const base = getSupabaseUrl(env);
-  if (!base || !env.SUPABASE_ANON_KEY) {
-    return json(request, { error: "Engagera service is not configured" }, 503);
-  }
-  const target = new URL(`/functions/v1/${functionName}${pathname}${query}`, base);
-  const headers = new Headers({
-    apikey: env.SUPABASE_ANON_KEY,
-    "X-Engagera-Worker": "engagera-api",
-  });
-  for (const name of ["Authorization", "Content-Type", "X-Guest-Session-Id", "X-Engagera-API-Key"]) {
-    const value = request.headers.get(name);
-    if (value) headers.set(name, value);
-  }
-  try {
-    const response = await fetch(target.toString(), {
-      method: request.method,
-      headers,
-      body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
-      redirect: "manual",
-    });
-    const out = corsHeaders(request);
-    for (const name of ["Content-Type", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining"]) {
-      const value = response.headers.get(name);
-      if (value) out.set(name, value);
-    }
-    return new Response(response.body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: out,
-    });
-  } catch (error) {
-    console.error("Internal Engagera function failed", { functionName, error: String(error) });
-    return json(request, { error: "Engagera service is temporarily unavailable" }, 502);
-  }
 }

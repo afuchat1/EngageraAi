@@ -1,6 +1,15 @@
 # Engagera API Worker
 
-The Worker publishes the whole Engagera API on `https://api.afuchat.com/v1/ai/*`: AI routes keep that path, and auth, data, search and legacy functions are served under the same prefix. Supabase is used only server-side as the database and auth store — it is never a client-facing base URL. It must not capture `api.afuchat.com` routes outside `/v1/ai/*`.
+The Worker publishes the whole Engagera API on `https://api.afuchat.com/v1/ai/*`: AI routes keep that path, and auth, data, search, admin, reviewer and dataset-export are served under the same prefix. Every route is implemented here — no request is proxied to a Supabase Edge Function. Supabase is used only server-side as the database, storage and auth store; it is never a client-facing base URL. It must not capture `api.afuchat.com` routes outside `/v1/ai/*`.
+
+## Deploy
+
+`wrangler.toml` in this directory is the deployment definition. Deploy with
+`npx wrangler@4 deploy` from here (needs `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID`). Non-secret vars live in `wrangler.toml`; secrets
+(`SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, provider keys) are set with
+`wrangler secret put` and survive deploys. The zone route
+`api.afuchat.com/v1/ai/*` points at the deployed script.
 
 ## Free inference policy
 

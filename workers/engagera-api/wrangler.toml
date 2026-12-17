@@ -1,0 +1,19 @@
+# Cloudflare Worker deployment for the Engagera API.
+#
+# Deploy from this directory:  npx wrangler@4 deploy
+# Secrets are set out of band (`wrangler secret put <NAME>`) and are preserved
+# across deploys; only non-secret vars belong here.
+#
+# The production route `api.afuchat.com/v1/ai/*` is configured on the zone and
+# points at this script. Nothing outside `/v1/ai/*` is captured.
+name = "engagera-api-v2"
+main = "src/index.js"
+compatibility_date = "2026-10-05"
+
+[vars]
+PRODUCT_NAME = "Engagera"
+SUPABASE_URL = "https://rhnsjqqtdzlkvqazfcbg.supabase.co"
+
+# Workers AI fallback provider (free plan only).
+[ai]
+binding = "AI"

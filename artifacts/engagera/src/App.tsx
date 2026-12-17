@@ -3,8 +3,8 @@ import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { setAuthTokenGetter, setFallbackBearerToken, setGuestSessionId, setUrlMapper } from "@workspace/api-client-react";
-import { API_BASE, AI_API_BASE, engageraAuth, getAccessToken, getGuestSessionId } from "@/lib/engagera";
+import { setAuthTokenGetter, setFallbackBearerToken, setGuestSessionId, setUnauthorizedHandler, setUrlMapper } from "@workspace/api-client-react";
+import { API_BASE, AI_API_BASE, engageraAuth, getAccessToken, getGuestSessionId, refreshAccessToken } from "@/lib/engagera";
 import { initAnalytics, identifyUser, resetUser } from "@/lib/analytics";
 import { useAuth } from "@/hooks/useAuth";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
@@ -42,6 +42,7 @@ const PUBLIC_AUTH_ROUTES = new Set([
 ]);
 
 setAuthTokenGetter(getAccessToken);
+setUnauthorizedHandler(refreshAccessToken);
 setFallbackBearerToken(null);
 void getGuestSessionId().then(setGuestSessionId);
 
