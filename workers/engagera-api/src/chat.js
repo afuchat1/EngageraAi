@@ -95,6 +95,14 @@ function ownerFilter(principal) {
     : `user_id=eq.${encodeURIComponent(principal.userId)}`;
 }
 
+// A developer can ask for a stream with the body flag or, as with any SSE
+// endpoint, with an `Accept: text/event-stream` header.
+function wantsEventStream(request, body) {
+  if (body.stream === true) return true;
+  if (body.stream === false) return false;
+  return (request.headers.get("Accept") || "").toLowerCase().includes("text/event-stream");
+}
+
 async function readJsonBody(request) {
   try {
     return { value: await request.json(), error: null };
@@ -837,7 +845,7 @@ export async function handleToolsGenerateRoute(request, env) {
       },
       ...messages.filter((message) => message.role !== "system"),
     ];
-    const stream = body.stream === true;
+    const stream = wantsEventStream(request, body);
     const providers = getFreeProviders(env, {
       modelAlias: typeof body.model === "string" ? body.model : "engagera-pro",
     });

@@ -55,8 +55,10 @@ export function getSupabaseUrl(env) {
 }
 
 function bearerToken(request) {
-  const header = request.headers.get("Authorization") || "";
-  return header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const header = (request.headers.get("Authorization") || "").trim();
+  // The scheme name is case-insensitive (RFC 7235); some clients send "bearer".
+  const match = /^Bearer\s+(\S+)$/i.exec(header);
+  return match ? match[1] : "";
 }
 
 async function readJson(request) {
@@ -93,9 +95,25 @@ async function verifiedUser(request, env) {
   const token = bearerToken(request);
   if (!token) return { response: json(request, { error: "Authentication required" }, 401) };
   const response = await callAuth(env, "user", { token });
-  if (!response.ok) return { response: json(request, { error: "Invalid or expired session" }, 401) };
+  // Only a rejection of the token itself is a bad session. A rate limit or an
+  // auth-service outage must not be reported as an expired session: callers
+  // react to that by signing the user out over a transient failure.
+  if (response.status !== 401 && response.status !== 403 && !response.ok) {
+    console.error("Engagera session check failed", response.status);
+    return {
+      response: json(request, {
+        error: "The authentication service is temporarily unavailable. Please retry.",
+        code: "auth_unavailable",
+      }, 503, { "Retry-After": response.headers.get("Retry-After") || "5" }),
+    };
+  }
+  if (!response.ok) {
+    return { response: json(request, { error: "Invalid or expired session", code: "invalid_session" }, 401) };
+  }
   const user = await response.json().catch(() => null);
-  if (!user?.id) return { response: json(request, { error: "Invalid or expired session" }, 401) };
+  if (!user?.id) {
+    return { response: json(request, { error: "Invalid or expired session", code: "invalid_session" }, 401) };
+  }
   return { user, token };
 }
 
@@ -349,7 +367,12 @@ async function authForData(request, env, { allowGuest = false } = {}) {
 }
 
 export async function authenticateChatRequest(request, env) {
-  const apiKey = request.headers.get("X-Engagera-API-Key")?.trim();
+  const token = bearerToken(request);
+  // The pre-migration chat function also read the key from the Authorization
+  // header, so older SDK builds and hand-written curl examples send
+  // `Authorization: Bearer eng_…`. Without this they were told their session
+  // had expired, which no refresh could fix.
+  const apiKey = request.headers.get("X-Engagera-API-Key")?.trim() || (token.startsWith("eng_") ? token : "");
   if (apiKey) {
     if (!apiKey.startsWith("eng_") || apiKey.length > 160) {
       return { response: json(request, { error: "Invalid API key", code: "invalid_api_key" }, 401) };
@@ -367,7 +390,6 @@ export async function authenticateChatRequest(request, env) {
     return { principal: { type: "api_key", userId: key.user_id, apiKeyId: key.id } };
   }
 
-  const token = bearerToken(request);
   if (token) {
     const auth = await verifiedUser(request, env);
     if (auth.response) return { response: auth.response };

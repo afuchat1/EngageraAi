@@ -11,6 +11,13 @@ their responses with `X-Engagera-Compat: worker`; see
 `supabase/functions/README.md`. Authentication stays enforced here, so an old
 base URL gets exactly the same principal handling as the new one.
 
+The pre-migration chat function also read a developer key from the
+`Authorization` header, so older SDK builds and hand-written `curl` examples
+send `Authorization: Bearer eng_…`. That form is accepted as an API key
+alongside `X-Engagera-API-Key`; without it those callers were answered with
+`401 Invalid or expired session`, which no token refresh could fix. The bearer
+scheme itself is matched case-insensitively.
+
 ## Deploy
 
 `wrangler.toml` in this directory is the deployment definition. Deploy with
@@ -39,6 +46,7 @@ Vision and transcription are exposed only when a compatible free provider is con
 
 - OpenRouter requests turn reasoning off (`reasoning: { enabled: false }`) except in `engagera-reason`, so the first token is not hidden behind seconds of hidden thinking. `OPENROUTER_FREE_LITE_MODEL` serves `engagera-lite` on the fastest free endpoint; `OPENROUTER_FREE_MODEL` serves the other modes.
 - Web search, private context and document lookup run in parallel, web search has a 3 s budget and page reads a 2.5 s budget, so one slow source cannot hold the answer.
+- Developer calls stream too: `/v1/ai/chat`, `/v1/ai/reply` and `/v1/ai/lens` answer with `text/event-stream` by default, so a caller reads tokens as they are produced instead of waiting for the whole answer. Send `stream: false` for a single JSON body. `/v1/ai/tools/generate` streams for `stream: true` or an `Accept: text/event-stream` header, and every streamed response carries `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no` so no proxy buffers it.
 - Web search reads Bing RSS. DuckDuckGo's HTML endpoint answers datacenter IPs with a bot-block page, so it is only the fallback. The top result pages are then fetched and reduced to readable article text, so answers are grounded in page contents rather than snippets, and a Wikipedia extract (requested with an identifying User-Agent) anchors factual questions.
 
 ## Local checks
