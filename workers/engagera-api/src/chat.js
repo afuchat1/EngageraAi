@@ -357,9 +357,11 @@ async function requestFreeProviders(request, env, providers, messages, { stream,
         status: upstream.status,
         retryAfter: upstream.headers.get("Retry-After"),
       });
+      const detail = await upstream.clone().text().catch(() => "");
       console.warn("Engagera free provider rejected the request", {
         provider: provider.id,
         status: upstream.status,
+        detail: detail.slice(0, 300),
       });
     } catch (error) {
       failures.push({ provider: provider.id, status: 0, retryAfter: null });

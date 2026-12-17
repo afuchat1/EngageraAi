@@ -15,7 +15,7 @@ PRODUCT_NAME = "Engagera"
 SUPABASE_URL = "https://rhnsjqqtdzlkvqazfcbg.supabase.co"
 
 # OpenRouter free models (OPENROUTER_API_KEY is a secret; these ids must end in ":free").
-OPENROUTER_FREE_MODEL = "z-ai/Base 1:free"
+OPENROUTER_FREE_MODEL = "z-ai/glm-5.3:free"
 OPENROUTER_FREE_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 
 # Workers AI fallback provider (free plan only).
