@@ -1,6 +1,11 @@
-const PROVIDER_ORDER = ["groq", "nvidia", "openrouter", "cerebras", "cloudflare", "pollinations"];
+const PROVIDER_ORDER = ["huggingface", "groq", "nvidia", "openrouter", "cerebras", "cloudflare", "pollinations"];
 
 const TEXT_MODELS = {
+  huggingface: {
+    lite: "meta-llama/Llama-3.2-3B-Instruct",
+    default: "meta-llama/Llama-3.1-8B-Instruct",
+    vision: "Qwen/Qwen2.5-VL-7B-Instruct",
+  },
   groq: {
     lite: "openai/gpt-oss-20b",
     default: "openai/gpt-oss-120b",
@@ -26,6 +31,11 @@ const TEXT_MODELS = {
 };
 
 const OPENAI_COMPATIBLE = {
+  huggingface: {
+    url: "https://router.huggingface.co/v1/chat/completions",
+    key: "HF_TOKEN",
+    enabled: () => true,
+  },
   groq: {
     url: "https://api.groq.com/openai/v1/chat/completions",
     key: "GROQ_API_KEY",
@@ -52,6 +62,15 @@ const OPENAI_COMPATIBLE = {
 };
 
 function modelFor(providerId, env, modelAlias, vision) {
+  if (providerId === "huggingface") {
+    const override = vision
+      ? env.HF_FREE_VISION_MODEL
+      : modelAlias === "engagera-lite"
+        ? env.HF_FREE_LITE_MODEL
+        : env.HF_FREE_MODEL;
+    if (typeof override === "string" && override.trim()) return override.trim();
+    return TEXT_MODELS.huggingface[vision ? "vision" : modelAlias === "engagera-lite" ? "lite" : "default"];
+  }
   if (providerId === "openrouter") {
     const model = vision ? env.OPENROUTER_FREE_VISION_MODEL : env.OPENROUTER_FREE_MODEL;
     return typeof model === "string" && model.endsWith(":free") ? model : null;
@@ -197,7 +216,8 @@ export async function fetchFreeCompletion(env, provider, messages, { stream, sig
     messages,
     stream,
     max_tokens: maxTokens,
-    ...(stream ? { stream_options: { include_usage: true } } : {}),
+    // The Hugging Face router is OpenAI-compatible but rejects stream_options.
+    ...(stream && provider.id !== "huggingface" ? { stream_options: { include_usage: true } } : {}),
   };
   if (provider.kind === "workers-ai") return fetchCloudflare(env, provider, body);
 
