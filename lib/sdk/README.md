@@ -199,23 +199,54 @@ Legacy `engagera-2.0` and `engagera-2.1` aliases remain accepted for existing cl
 
 ## Error handling
 
+Every failed request throws an `EngageraError` subclass. `err.code` is the
+code the API sent; when the API sends none, it is derived from the HTTP status.
+`err.status`, `err.requestId` and `err.details` (the raw error body) are also set.
+
 ```ts
 import Engagera, {
   EngageraError,
   EngageraAuthError,
   EngageraRateLimitError,
+  EngageraValidationError,
+  EngageraNotFoundError,
+  EngageraProviderError,
   EngageraStreamError,
 } from "@afuchat1/engagera";
 
 try {
-  const result = await client.afubot.search("...");
+  const result = await client.chat.create({ messages });
 } catch (err) {
-  if (err instanceof EngageraAuthError)      console.error("Invalid API key");
-  if (err instanceof EngageraRateLimitError) console.error("Rate limit hit");
-  if (err instanceof EngageraStreamError)    console.error("Stream broke:", err.message);
-  if (err instanceof EngageraError)          console.error("API error:", err.status, err.message);
+  if (err instanceof EngageraAuthError)       console.error("Key or session rejected", err.code);
+  if (err instanceof EngageraRateLimitError)  console.error("Retry after", err.retryAfter);
+  if (err instanceof EngageraValidationError) console.error("Bad request:", err.message);
+  if (err instanceof EngageraNotFoundError)   console.error("Not found:", err.message);
+  if (err instanceof EngageraProviderError)   console.error("Free providers unavailable:", err.code);
+  if (err instanceof EngageraStreamError)     console.error("Stream broke:", err.message);
+  if (err instanceof EngageraError)           console.error(err.status, err.code, err.message);
 }
 ```
+
+Codes returned by the API:
+
+| `code` | Class | Meaning |
+|---|---|---|
+| `invalid_api_key` | `EngageraAuthError` | The API key is unknown or revoked |
+| `invalid_session` | `EngageraAuthError` | The session token expired or is invalid |
+| `auth_unavailable` | `EngageraProviderError` | The auth service is briefly down — retry |
+| `rate_limit_exceeded` | `EngageraRateLimitError` | Too many requests |
+| `free_provider_limit` | `EngageraRateLimitError` | Every free AI provider hit its quota |
+| `free_provider_unavailable` | `EngageraProviderError` | No free provider answered — retry later |
+| `free_model_unavailable` | `EngageraProviderError` | The requested model has no free provider |
+| `image_too_large` | `EngageraProviderError` | Generated image exceeded the size limit |
+| `invalid_image_response` | `EngageraProviderError` | The image provider returned a non-image |
+| `image_generation_failed` | `EngageraProviderError` | Image generation failed upstream |
+
+When the API sends no code, the SDK derives one from the status:
+`invalid_request` (400), `unauthorized` (401), `forbidden` (403),
+`not_found` (404), `method_not_allowed` (405), `request_too_large` (413),
+`rate_limit_exceeded` (429), `server_error` (5xx). The SDK itself raises
+`network_error`, `timeout` and `stream_error`.
 
 ---
 

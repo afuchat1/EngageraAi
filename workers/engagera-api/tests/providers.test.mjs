@@ -24,7 +24,6 @@ test("uses only explicitly free-tier or free-model provider routes", () => {
 
   assert.deepEqual(providers.map(({ id }) => id), [
     "openrouter",
-    "huggingface",
     "groq",
     "nvidia",
     "cerebras",
@@ -33,12 +32,13 @@ test("uses only explicitly free-tier or free-model provider routes", () => {
   ]);
   assert.equal(providers.find(({ id }) => id === "openrouter").model, "nvidia/model:free");
   assert.equal(providers.find(({ id }) => id === "nvidia").url, "https://integrate.api.nvidia.com/v1/chat/completions");
-  assert.equal(providers.find(({ id }) => id === "huggingface").url, "https://router.huggingface.co/v1/chat/completions");
 });
 
-test("enables Hugging Face only when an HF token is present and honours model overrides", () => {
-  const withoutToken = getFreeProviders({});
-  assert.equal(withoutToken.some(({ id }) => id === "huggingface"), false);
+test("enables Hugging Face only when a free model is explicitly configured", () => {
+  // The router serves paid providers for the built-in ids, so a token alone
+  // must not put a paid endpoint in the free fallback chain.
+  assert.equal(getFreeProviders({}).some(({ id }) => id === "huggingface"), false);
+  assert.equal(getFreeProviders({ HF_TOKEN: "test-hf" }).some(({ id }) => id === "huggingface"), false);
 
   const providers = getFreeProviders({
     HF_TOKEN: "test-hf",
@@ -48,12 +48,34 @@ test("enables Hugging Face only when an HF token is present and honours model ov
   const huggingface = providers.find(({ id }) => id === "huggingface");
   assert.equal(huggingface.model, "Qwen/Qwen3-8B");
   assert.equal(huggingface.apiKey, "test-hf");
+  assert.equal(huggingface.url, "https://router.huggingface.co/v1/chat/completions");
 
-  const vision = getFreeProviders({ HF_TOKEN: "test-hf" }, { vision: true }).find(({ id }) => id === "huggingface");
+  const vision = getFreeProviders({
+    HF_TOKEN: "test-hf",
+    HF_FREE_VISION_MODEL: "Qwen/Qwen2.5-VL-7B-Instruct",
+  }, { vision: true }).find(({ id }) => id === "huggingface");
   assert.equal(vision.model, "Qwen/Qwen2.5-VL-7B-Instruct");
 
-  const lite = getFreeProviders({ HF_TOKEN: "test-hf" }, { modelAlias: "engagera-lite" }).find(({ id }) => id === "huggingface");
-  assert.equal(lite.model, "meta-llama/Llama-3.2-3B-Instruct");
+  const lite = getFreeProviders({
+    HF_TOKEN: "test-hf",
+    HF_FREE_LITE_MODEL: "Qwen/Qwen3-4B",
+  }, { modelAlias: "engagera-lite" }).find(({ id }) => id === "huggingface");
+  assert.equal(lite.model, "Qwen/Qwen3-4B");
+});
+
+test("sends stream_options only to OpenRouter, which is the only endpoint that accepts it", async () => {
+  const bodies = [];
+  globalThis.fetch = async (url, init) => {
+    bodies.push({ url, body: JSON.parse(init.body) });
+    return new Response("data: [DONE]\n\n", { status: 200 });
+  };
+
+  const base = { kind: "openai-compatible", model: "free-model", apiKey: "test" };
+  await fetchFreeCompletion({}, { ...base, id: "openrouter", url: "https://openrouter.example/chat/completions" }, [{ role: "user", content: "hi" }], { stream: true });
+  await fetchFreeCompletion({}, { ...base, id: "pollinations", url: "https://text.pollinations.ai/openai" }, [{ role: "user", content: "hi" }], { stream: true });
+
+  assert.deepEqual(bodies[0].body.stream_options, { include_usage: true });
+  assert.equal(bodies[1].body.stream_options, undefined);
 });
 
 test("does not enable paid Groq, Cerebras, Cloudflare, or OpenRouter routes by default", () => {

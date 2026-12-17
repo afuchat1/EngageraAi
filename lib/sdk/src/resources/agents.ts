@@ -2,6 +2,7 @@
 // Engagera SDK — Agents resource
 // ---------------------------------------------------------------------------
 
+import { EngageraNotFoundError } from "../error.js";
 import type { HttpClient } from "../http.js";
 import type { EngageraModel, Message, Source, Usage } from "../types.js";
 
@@ -41,21 +42,6 @@ export interface Agent {
   status: AgentStatus;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface AgentCreateParams {
-  name: string;
-  description?: string;
-  category?: AgentCategory;
-  systemInstructions?: string;
-  model?: EngageraModel;
-  tools?: AgentTool[];
-  memoryEnabled?: boolean;
-  executionLimitSeconds?: number;
-}
-
-export interface AgentUpdateParams extends Partial<AgentCreateParams> {
-  status?: AgentStatus;
 }
 
 export interface AgentRunParams {
@@ -112,68 +98,18 @@ export class Agents {
    * ```
    */
   async list(): Promise<AgentListResponse> {
-    const raw = (await this.http.get("/agents")) as {
-      agents?: unknown[];
-      total?: number;
-    };
-    const agents = ((raw.agents ?? []) as Record<string, unknown>[]).map(normaliseAgent);
-    return { agents, total: raw.total ?? agents.length };
+    const agents = Object.values(BUILTIN_AGENTS).map(toAgent);
+    return { agents, total: agents.length };
   }
 
   /**
-   * Get a single agent by ID.
+   * Get a single agent by ID. Only the built-in agents exist on this API
+   * version; an unknown ID throws `EngageraNotFoundError`.
    */
   async get(agentId: string): Promise<Agent> {
-    const raw = (await this.http.get(`/agents/${agentId}`)) as Record<string, unknown>;
-    return normaliseAgent(raw);
-  }
-
-  /**
-   * Create a new custom agent.
-   *
-   * @example
-   * ```ts
-   * const agent = await client.agents.create({
-   *   name: "Customer Support Bot",
-   *   description: "Handles billing and account questions",
-   *   systemInstructions: "You are a friendly support agent for Acme Corp...",
-   *   model: "engagera-pro",
-   *   tools: [{ name: "search", enabled: true }],
-   * });
-   * ```
-   */
-  async create(params: AgentCreateParams): Promise<Agent> {
-    const raw = (await this.http.post("/agents", params, false)) as Record<string, unknown>;
-    return normaliseAgent(raw);
-  }
-
-  /**
-   * Update an existing custom agent.
-   */
-  async update(agentId: string, params: AgentUpdateParams): Promise<Agent> {
-    const raw = (await this.http.patch(`/agents/${agentId}`, params)) as Record<string, unknown>;
-    return normaliseAgent(raw);
-  }
-
-  /**
-   * Delete a custom agent. Built-in agents cannot be deleted.
-   */
-  async delete(agentId: string): Promise<void> {
-    await this.http.delete(`/agents/${agentId}`);
-  }
-
-  /**
-   * Disable a custom agent without deleting it.
-   */
-  async disable(agentId: string): Promise<Agent> {
-    return this.update(agentId, { status: "disabled" });
-  }
-
-  /**
-   * Re-enable a disabled agent.
-   */
-  async enable(agentId: string): Promise<Agent> {
-    return this.update(agentId, { status: "active" });
+    const entry = BUILTIN_AGENTS[agentId];
+    if (!entry) throw new EngageraNotFoundError(`Unknown agent: ${agentId}`);
+    return toAgent(entry);
   }
 
   /**
@@ -189,6 +125,11 @@ export class Agents {
    * ```
    */
   async run(params: AgentRunParams): Promise<AgentRunResponse> {
+    // The API only applies a prompt for a built-in agent; an unknown id would
+    // quietly answer as the general assistant, so it is rejected here.
+    if (!BUILTIN_AGENTS[params.agentId]) {
+      throw new EngageraNotFoundError(`Unknown agent: ${params.agentId}`);
+    }
     const body = {
       messages: params.messages,
       agent: params.agentId,
@@ -219,21 +160,17 @@ export class Agents {
   }
 }
 
-function normaliseAgent(raw: Record<string, unknown>): Agent {
+function toAgent(entry: Pick<Agent, "id" | "name" | "description" | "category">): Agent {
+  const stamp = "2026-01-01T00:00:00.000Z";
   return {
-    id: (raw.id as string) ?? "",
-    name: (raw.name as string) ?? "",
-    description: (raw.description as string) ?? "",
-    category: (raw.category as AgentCategory) ?? "custom",
-    version: (raw.version as string) ?? "1.0.0",
-    systemInstructions: (raw.system_instructions ?? raw.systemInstructions ?? "") as string,
-    model: (raw.model as EngageraModel) ?? "engagera-pro",
-    tools: ((raw.tools as AgentTool[]) ?? []),
-    memoryEnabled: (raw.memory_enabled ?? raw.memoryEnabled ?? false) as boolean,
-    executionLimitSeconds: (raw.execution_limit_seconds ?? raw.executionLimitSeconds) as number | undefined,
-    ownerId: (raw.owner_id ?? raw.ownerId) as string | undefined,
-    status: (raw.status as AgentStatus) ?? "active",
-    createdAt: (raw.created_at ?? raw.createdAt ?? new Date().toISOString()) as string,
-    updatedAt: (raw.updated_at ?? raw.updatedAt ?? new Date().toISOString()) as string,
+    ...entry,
+    version: "1.0.0",
+    systemInstructions: "",
+    model: "engagera-pro",
+    tools: [],
+    memoryEnabled: false,
+    status: "active",
+    createdAt: stamp,
+    updatedAt: stamp,
   };
 }

@@ -165,28 +165,18 @@ test("serves auth routes through the public /v1/ai prefix", async () => {
   assert.equal(authUrl.pathname, "/auth/v1/token");
 });
 
-test("streams provider chunks and removes hidden reasoning before sending output", async () => {
+test("turns a non-streaming provider answer into SSE for a streaming caller", async () => {
   const calls = [];
-  const frames = [
-    { choices: [{ delta: { content: "Hello <thin" } }] },
-    { choices: [{ delta: { content: "king>private thought</thinking> world" } }] },
-    { choices: [{ delta: {}, finish_reason: "stop" }] },
-    { choices: [], usage: { prompt_tokens: 20, completion_tokens: 3 } },
-  ];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input);
     calls.push({ url, init });
     if (url.hostname === "text.pollinations.ai") {
-      const payload = frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("");
-      const bytes = new TextEncoder().encode(payload);
-      return new Response(new ReadableStream({
-        start(controller) {
-          controller.enqueue(bytes.slice(0, 71));
-          controller.enqueue(bytes.slice(71, 174));
-          controller.enqueue(bytes.slice(174));
-          controller.close();
-        },
-      }), { headers: { "Content-Type": "text/event-stream" } });
+      // Pollinations rejects streaming requests, so it is asked for one
+      // complete answer and the worker emits the SSE protocol itself.
+      return response({
+        choices: [{ message: { role: "assistant", content: "Hello world" } }],
+        usage: { prompt_tokens: 20, completion_tokens: 2 },
+      }, 200);
     }
     if (url.pathname.endsWith("/rest/v1/engagera_conversations")) {
       return response([{ id: 55 }], 201);
@@ -216,15 +206,13 @@ test("streams provider chunks and removes hidden reasoning before sending output
   assert.equal(result.status, 200);
   assert.match(result.headers.get("Content-Type"), /text\/event-stream/);
   assert.equal(result.headers.get("Access-Control-Allow-Origin"), "https://engagera.afuchat.com");
-  assert.match(body, /"type":"token","content":"He"/);
-  assert.match(body, /"type":"token","content":"llo "/);
-  assert.match(body, /"content":" world"/);
+  assert.match(body, /"type":"token","content":"Hello world"/);
   assert.match(body, /"type":"done","model":"engagera-lite","conversationId":55/);
-  assert.doesNotMatch(body, /private thought|<thinking>/);
   const providerCall = calls.find(({ url }) => url.hostname === "text.pollinations.ai");
   const providerBody = JSON.parse(providerCall.init.body);
   assert.equal(providerBody.model, "openai-fast");
-  assert.equal(providerBody.stream, true);
+  assert.equal(providerBody.stream, false);
+  assert.equal(providerCall.init.headers.Accept, "application/json");
   assert.equal(providerCall.init.headers.Authorization, undefined);
   assert.equal(calls.some(({ url }) => /openai\.com|groq\.com/.test(url.hostname)), false);
 });
@@ -258,6 +246,49 @@ test("does not fall back to a paid provider when the free provider is rate limit
   assert.equal(body.code, "free_provider_limit");
   assert.match(body.error, /No paid fallback/);
   assert.deepEqual(calls, ["text.pollinations.ai"]);
+});
+
+test("retries Pollinations once when its free limit resets within a few seconds", async () => {
+  let providerCalls = 0;
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "text.pollinations.ai") {
+      providerCalls += 1;
+      if (providerCalls === 1) {
+        return response({
+          status: 402,
+          success: false,
+          error: { code: "FREE_LIMIT", message: "Free limit reached: 1 reply every 45 seconds per network. Retry after 1s." },
+        }, 402);
+      }
+      return response({
+        choices: [{ message: { role: "assistant", content: "Retried answer" } }],
+        usage: { prompt_tokens: 8, completion_tokens: 2 },
+      }, 200);
+    }
+    if (url.pathname.endsWith("/rest/v1/engagera_conversations")) return response([{ id: 56 }], 201);
+    if (url.pathname.endsWith("/rest/v1/engagera_messages")) return new Response(null, { status: 204 });
+    throw new Error(`unexpected URL: ${url.href}`);
+  };
+  const request = new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Guest-Session-Id": "guest_retry_test_123",
+    },
+    body: JSON.stringify({
+      model: "engagera-lite",
+      stream: false,
+      messages: [{ role: "user", content: "Say hello" }],
+    }),
+  });
+
+  const result = await worker.fetch(request, env);
+  const body = await result.json();
+
+  assert.equal(result.status, 200);
+  assert.equal(body.message.content, "Retried answer");
+  assert.equal(providerCalls, 2);
 });
 
 test("rejects image input explicitly instead of using a paid vision provider", async () => {

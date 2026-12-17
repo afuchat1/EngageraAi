@@ -399,23 +399,50 @@ function mapProviderErrors(request, failures) {
   }, 503);
 }
 
+function pollinationsRetryDelay(response, detail) {
+  const headerValue = response.headers.get("Retry-After");
+  const header = headerValue ? Number(headerValue) : NaN;
+  if (Number.isFinite(header) && header >= 0 && header <= 5) return header + 0.5;
+  const match = /Retry after (\d+(?:\.\d+)?)\s*s/i.exec(detail || "");
+  if (match) {
+    const seconds = Number(match[1]);
+    if (Number.isFinite(seconds) && seconds <= 5) return seconds + 0.5;
+  }
+  return null;
+}
+
 async function requestFreeProviders(request, env, providers, messages, { stream, signal, maxTokens = 4096 } = {}) {
   const failures = [];
   for (const provider of providers) {
     try {
       const providerSignal = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
-      const upstream = await fetchFreeCompletion(env, provider, messages, {
+      let upstream = await fetchFreeCompletion(env, provider, messages, {
         stream,
         signal: providerSignal,
         maxTokens,
       });
+      let detail = upstream.ok ? "" : await upstream.clone().text().catch(() => "");
+      // Pollinations throttles to one answer every 45 seconds per network and
+      // reports the short wait in its body. A single retry after that wait
+      // turns a spurious 402 into an answer instead of a failed request.
+      if (!upstream.ok && provider.id === "pollinations" && [402, 429].includes(upstream.status)) {
+        const wait = pollinationsRetryDelay(upstream, detail);
+        if (wait !== null) {
+          await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+          upstream = await fetchFreeCompletion(env, provider, messages, {
+            stream,
+            signal: providerSignal,
+            maxTokens,
+          });
+          detail = upstream.ok ? "" : await upstream.clone().text().catch(() => "");
+        }
+      }
       if (upstream.ok) return { upstream, provider };
       failures.push({
         provider: provider.id,
         status: upstream.status,
         retryAfter: upstream.headers.get("Retry-After"),
       });
-      const detail = await upstream.clone().text().catch(() => "");
       console.warn("Engagera free provider rejected the request", {
         provider: provider.id,
         status: upstream.status,
@@ -861,7 +888,21 @@ export async function handleToolsGenerateRoute(request, env) {
       headers.set("Content-Type", "text/event-stream; charset=utf-8");
       headers.set("Cache-Control", "no-cache, no-transform");
       headers.set("X-Accel-Buffering", "no");
-      return new Response(upstream.body, { status: 200, headers });
+      if (upstream.headers.get("Content-Type")?.includes("text/event-stream")) {
+        return new Response(upstream.body, { status: 200, headers });
+      }
+      // A non-streaming provider (Pollinations) still answers a streaming
+      // caller in OpenAI chunk format instead of handing back raw JSON.
+      const data = await upstream.json().catch(() => null);
+      const content = data?.choices?.[0]?.message?.content;
+      if (typeof content !== "string" || !content.trim()) {
+        return json(request, { error: "The free AI provider returned an empty answer." }, 502);
+      }
+      const frames = [
+        `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`,
+        "data: [DONE]\n\n",
+      ];
+      return new Response(frames.join(""), { status: 200, headers });
     }
     return new Response(upstream.body, {
       status: upstream.status,
@@ -1052,6 +1093,28 @@ export async function handleChatRoute(request, env) {
     );
   } catch (error) {
     console.error("Engagera chat persistence failed", String(error));
+  }
+  // A provider that cannot stream (Pollinations) still answers a streaming
+  // caller with the same SSE protocol, so an SDK stream never receives a JSON
+  // body where it expects events.
+  if (wantsStream) {
+    const headers = corsHeaders(request);
+    headers.set("Content-Type", "text/event-stream; charset=utf-8");
+    headers.set("Cache-Control", "no-cache, no-transform");
+    headers.set("X-Accel-Buffering", "no");
+    const frames = [
+      ...(searchInfo?.sources?.length
+        ? [encodeSse({ type: "meta", searchInfo }), encodeSse({ type: "searchStatus", message: "Preparing answer…" })]
+        : []),
+      encodeSse({ type: "token", content }),
+      encodeSse({
+        type: "done",
+        model,
+        ...(conversationId ? { conversationId } : {}),
+        ...(searchInfo ? { searchInfo, crawledSources: searchInfo.sources } : {}),
+      }),
+    ];
+    return new Response(frames.join(""), { status: 200, headers });
   }
   return json(request, {
     id: crypto.randomUUID(),

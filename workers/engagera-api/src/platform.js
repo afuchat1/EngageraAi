@@ -356,6 +356,15 @@ function validGuestId(value) {
 }
 
 async function authForData(request, env, { allowGuest = false } = {}) {
+  // An API key is issued to a user, so it can act on that user's own data
+  // (memory, documents, conversations, keys) exactly like a session.
+  if (request.headers.get("X-Engagera-API-Key")?.trim()) {
+    const auth = await authenticateChatRequest(request, env);
+    if (auth.response) return { response: auth.response };
+    if (auth.principal?.type === "api_key") {
+      return { user: { id: auth.principal.userId }, apiKeyId: auth.principal.apiKeyId };
+    }
+  }
   const token = bearerToken(request);
   if (token) {
     const auth = await verifiedUser(request, env);
@@ -856,6 +865,7 @@ export async function handleDataRoute(request, env, pathname, url) {
     return json(request, { profile: user.user_metadata || {}, user });
   }
   if (route === "account" && rest[0] === "profile" && ["PATCH", "PUT"].includes(request.method)) {
+    if (!auth.token) return json(request, { error: "A signed-in session is required to update the profile" }, 403);
     const parsed = await readRequestBody(request, 20_000);
     if (parsed.error) return json(request, { error: parsed.error }, 400);
     return forwardAuthResult(request, await callAuth(env, "user", {

@@ -1,11 +1,6 @@
 const PROVIDER_ORDER = ["openrouter", "huggingface", "groq", "nvidia", "cerebras", "cloudflare", "pollinations"];
 
 const TEXT_MODELS = {
-  huggingface: {
-    lite: "meta-llama/Llama-3.2-3B-Instruct",
-    default: "meta-llama/Llama-3.1-8B-Instruct",
-    vision: "Qwen/Qwen2.5-VL-7B-Instruct",
-  },
   groq: {
     lite: "openai/gpt-oss-20b",
     default: "openai/gpt-oss-120b",
@@ -34,7 +29,10 @@ const OPENAI_COMPATIBLE = {
   huggingface: {
     url: "https://router.huggingface.co/v1/chat/completions",
     key: "HF_TOKEN",
-    enabled: () => true,
+    // The Hugging Face router has no live free provider for every model, and a
+    // paid endpoint must never be used as a silent fallback. Hugging Face is
+    // therefore opt-in: only an explicitly configured free model enables it.
+    enabled: (env) => Boolean(env.HF_FREE_MODEL || env.HF_FREE_LITE_MODEL || env.HF_FREE_VISION_MODEL),
   },
   groq: {
     url: "https://api.groq.com/openai/v1/chat/completions",
@@ -67,8 +65,9 @@ function modelFor(providerId, env, modelAlias, vision) {
       : modelAlias === "engagera-lite"
         ? env.HF_FREE_LITE_MODEL
         : env.HF_FREE_MODEL;
-    if (typeof override === "string" && override.trim()) return override.trim();
-    return TEXT_MODELS.huggingface[vision ? "vision" : modelAlias === "engagera-lite" ? "lite" : "default"];
+    // No built-in default: the router only serves paid providers for the
+    // built-in ids, so an operator must name a model that is actually free.
+    return typeof override === "string" && override.trim() ? override.trim() : null;
   }
   if (providerId === "openrouter") {
     // Lite answers on the fastest free model; every other mode uses the
@@ -231,14 +230,39 @@ async function fetchCloudflare(env, provider, body) {
   });
 }
 
+/**
+ * Pollinations rejects any request that carries a system message with a
+ * misleading 400 "Invalid model or alias", so its instructions are folded into
+ * the first user turn.
+ */
+function foldSystemIntoUser(messages) {
+  const system = messages
+    .filter((message) => message.role === "system" && typeof message.content === "string")
+    .map((message) => message.content.trim())
+    .filter(Boolean)
+    .join("\n\n");
+  if (!system) return messages;
+  const rest = messages.filter((message) => message.role !== "system");
+  const [first, ...others] = rest;
+  if (!first) return [{ role: "user", content: system }];
+  if (typeof first.content !== "string") return [{ role: "user", content: system }, ...rest];
+  return [{ role: "user", content: `${system}\n\n${first.content}` }, ...others];
+}
+
 export async function fetchFreeCompletion(env, provider, messages, { stream, signal, maxTokens = 4096 } = {}) {
+  // Pollinations answers a streaming request with 400 "Invalid model or
+  // alias", so it is always asked for one complete answer; the chat route
+  // turns that answer into the same SSE protocol for the caller.
+  const upstreamStream = stream && provider.id !== "pollinations";
   const body = {
     model: provider.model,
-    messages,
-    stream,
+    messages: provider.id === "pollinations" ? foldSystemIntoUser(messages) : messages,
+    stream: upstreamStream,
     max_tokens: maxTokens,
-    // The Hugging Face router is OpenAI-compatible but rejects stream_options.
-    ...(stream && provider.id !== "huggingface" ? { stream_options: { include_usage: true } } : {}),
+    // Only OpenRouter accepts stream_options. The Hugging Face router and
+    // Pollinations reject the field outright (Pollinations answers 400
+    // "Invalid model or alias"), which used to take the keyless fallback down.
+    ...(upstreamStream && provider.id === "openrouter" ? { stream_options: { include_usage: true } } : {}),
   };
   if (provider.kind === "workers-ai") return fetchCloudflare(env, provider, body);
 
@@ -246,7 +270,7 @@ export async function fetchFreeCompletion(env, provider, messages, { stream, sig
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Accept: stream ? "text/event-stream" : "application/json",
+      Accept: upstreamStream ? "text/event-stream" : "application/json",
       ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
     },
     body: JSON.stringify({ ...body, ...extra }),

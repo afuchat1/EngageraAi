@@ -135,6 +135,33 @@ test("a rejected token is still reported as an invalid session", async () => {
   assert.equal(body.error, "Invalid or expired session");
 });
 
+test("an API key can read the data routes owned by its user", async () => {
+  const memoryQueries = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/rest/v1/engagera_api_keys") {
+      return jsonResponse([{ id: 12, user_id: "owner-1", is_active: true }]);
+    }
+    if (url.pathname === "/rest/v1/engagera_memories") {
+      memoryQueries.push(url);
+      return jsonResponse([{ id: 3, content: "Prefers TypeScript", importance: 8 }]);
+    }
+    throw new Error(`unexpected request: ${url}`);
+  };
+
+  const response = await worker.fetch(
+    new Request("https://api.afuchat.com/v1/ai/memory", {
+      headers: { "X-Engagera-API-Key": API_KEY },
+    }),
+    env,
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.memories[0].content, "Prefers TypeScript");
+  assert.equal(memoryQueries[0].searchParams.get("user_id"), "eq.owner-1");
+});
+
 test("the tools text route streams when the caller asks with Accept", async () => {
   let providerBody = null;
   globalThis.fetch = async (input, init = {}) => {

@@ -2,7 +2,7 @@
 // Engagera SDK — HTTP layer
 // ---------------------------------------------------------------------------
 
-import { EngageraAuthError, EngageraError, EngageraRateLimitError } from "./error.js";
+import { EngageraAuthError, EngageraError, errorFromResponse } from "./error.js";
 import type { EngageraClientOptions } from "./types.js";
 
 export const DEFAULT_BASE_URL =
@@ -18,7 +18,7 @@ export class HttpClient {
   readonly defaultModel: string;
 
   constructor(opts: EngageraClientOptions) {
-    if (!opts.apiKey) throw new EngageraAuthError("apiKey is required");
+    if (!opts.apiKey) throw new EngageraAuthError("apiKey is required", "invalid_api_key");
     this.apiKey = opts.apiKey;
     this.baseUrl = (opts.baseUrl ?? DEFAULT_BASE_URL).replace(/\/$/, "");
     const customAiBase = opts.baseUrl
@@ -78,19 +78,40 @@ export class HttpClient {
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
+    } catch (error) {
+      if ((error as Error)?.name === "AbortError") {
+        throw new EngageraError(`Request timed out after ${this.timeout}ms`, {
+          code: "timeout",
+        });
+      }
+      throw new EngageraError(
+        `Network request failed: ${(error as Error)?.message ?? "unknown error"}`,
+        { code: "network_error", details: error },
+      );
     } finally {
       clearTimeout(timer);
     }
 
     if (!response.ok) {
-      if (response.status === 401 || response.status === 403) {
-        throw new EngageraAuthError();
+      const text = await response.text().catch(() => "");
+      let parsed: unknown = text;
+      if (text) {
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          // A non-JSON error body (a proxy page, for example) is kept as text.
+        }
       }
-      if (response.status === 429) {
-        throw new EngageraRateLimitError();
-      }
-      const text = await response.text().catch(() => "Unknown error");
-      throw new EngageraError(text, { status: response.status });
+      const requestId =
+        response.headers.get("x-request-id") ??
+        response.headers.get("cf-ray") ??
+        undefined;
+      throw errorFromResponse(
+        response.status,
+        parsed,
+        requestId,
+        response.headers.get("retry-after") ?? undefined,
+      );
     }
 
     return response;
