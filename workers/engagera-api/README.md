@@ -2,6 +2,15 @@
 
 The Worker publishes the whole Engagera API on `https://api.afuchat.com/v1/ai/*`: AI routes keep that path, and auth, data, search, admin, reviewer and dataset-export are served under the same prefix. Every route is implemented here — no request is proxied to a Supabase Edge Function. Supabase is used only server-side as the database, storage and auth store; it is never a client-facing base URL. It must not capture `api.afuchat.com` routes outside `/v1/ai/*`.
 
+## Legacy base URLs
+
+Clients that still call the old Supabase Edge Function URLs keep getting real
+answers. The `chat`, `models`, `stt` and `pollinations` functions under
+`supabase/functions` are thin compatibility proxies to this Worker and mark
+their responses with `X-Engagera-Compat: worker`; see
+`supabase/functions/README.md`. Authentication stays enforced here, so an old
+base URL gets exactly the same principal handling as the new one.
+
 ## Deploy
 
 `wrangler.toml` in this directory is the deployment definition. Deploy with

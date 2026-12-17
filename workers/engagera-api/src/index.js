@@ -22,7 +22,6 @@ const AI_NATIVE_ROUTES = new Set([
   "/v1/ai/models",
   "/v1/ai/transcribe",
   "/v1/ai/stt",
-  "/v1/ai/tools/generate",
   "/v1/ai/healthz",
 ]);
 

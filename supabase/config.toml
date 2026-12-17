@@ -1,2 +1,15 @@
+# Legacy compatibility endpoints forward to the Cloudflare Worker, which
+# enforces authentication itself (Supabase session, `x-engagera-api-key`, or a
+# guest session). The Supabase gateway must not require a JWT of its own, or
+# API-key and guest callers would be rejected before the proxy runs.
 [functions.chat]
+verify_jwt = false
+
+[functions.models]
+verify_jwt = false
+
+[functions.stt]
+verify_jwt = false
+
+[functions.pollinations]
 verify_jwt = false

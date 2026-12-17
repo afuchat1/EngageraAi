@@ -49,6 +49,24 @@ test("product auth routes require an authenticated session", async () => {
   assert.equal(response.status, 401);
 });
 
+test("the AI-namespaced tools route reaches the tool handler", async () => {
+  const response = await worker.fetch(
+    new Request("https://api.afuchat.com/v1/ai/tools/generate", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Guest-Session-Id": "6f1d2c3b-4a59-4e8d-9c7b-1a2b3c4d5e6f",
+      },
+      body: JSON.stringify({ type: "models" }),
+    }),
+    {},
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.ok(Array.isArray(body.text));
+});
+
 test("preflight is accepted for the product API", async () => {
   const response = await worker.fetch(
     new Request("https://engagera.afuchat.com/v1/conversations", {
