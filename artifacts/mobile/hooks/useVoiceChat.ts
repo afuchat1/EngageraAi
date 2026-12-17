@@ -33,7 +33,7 @@ import { apiUrl, aiApiUrl } from '@/lib/engagera';
 import { buildAuthHeaders } from '@/lib/chat';
 
 const STT_URL        = aiApiUrl('/stt');
-const POLLINATIONS   = apiUrl('/tools/generate');
+const POLLINATIONS   = aiApiUrl('/tools/generate');
 const CONVERSATIONS  = apiUrl('/conversations');
 
 // VAD thresholds

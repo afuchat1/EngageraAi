@@ -101,7 +101,10 @@ export default {
       return handleDataRoute(request, env, pathname, url);
     }
 
-    if (pathname === "/v1/tools/generate" && request.method === "POST") {
+    if (
+      (pathname === "/v1/ai/tools/generate" || pathname === "/v1/tools/generate") &&
+      request.method === "POST"
+    ) {
       return handleToolsGenerateRoute(request, env);
     }
     if (pathname === "/v1/search" || pathname.startsWith("/v1/search/")) {

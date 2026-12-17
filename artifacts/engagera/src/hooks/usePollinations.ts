@@ -9,9 +9,9 @@
  */
 
 import { useState, useCallback } from "react";
-import { apiUrl, getAccessToken } from "@/lib/engagera";
+import { aiApiUrl, getAccessToken } from "@/lib/engagera";
 
-export const POLLINATIONS_FN = apiUrl("/tools/generate");
+export const POLLINATIONS_FN = aiApiUrl("/tools/generate");
 
 // ── Shared auth header builder ────────────────────────────────────────────────
 export async function buildPollinationsHeaders(): Promise<Record<string, string>> {
