@@ -1,4 +1,7 @@
-const PROVIDER_ORDER = ["openrouter", "huggingface", "groq", "nvidia", "cerebras", "cloudflare", "pollinations"];
+// Only providers that can actually answer belong here. Hugging Face is left
+// out: its router exposes no free provider for any model, so a request to it
+// always fails with "not supported by any provider you have enabled".
+const PROVIDER_ORDER = ["openrouter", "groq", "nvidia", "cerebras", "cloudflare", "pollinations"];
 
 const TEXT_MODELS = {
   groq: {
@@ -15,9 +18,14 @@ const TEXT_MODELS = {
     default: "gpt-oss-120b",
   },
   cloudflare: {
-    lite: "@cf/meta/llama-3.2-3b-instruct",
-    default: "@cf/meta/llama-3.2-3b-instruct",
-    vision: "@cf/meta/llama-3.2-11b-vision-instruct",
+    // Workers AI retired the 3B Llama text models; these are the free-plan
+    // equivalents that actually answer today.
+    lite: "@cf/ibm-granite/granite-4.0-h-micro",
+    default: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    // The 11B Llama vision model needs a per-account Meta licence agreement
+    // before it will answer, so the vision slot uses a model that runs on the
+    // free plan as-is.
+    vision: "@cf/qwen/qwen3.8-27b",
   },
   pollinations: {
     lite: "openai-fast",
@@ -26,14 +34,6 @@ const TEXT_MODELS = {
 };
 
 const OPENAI_COMPATIBLE = {
-  huggingface: {
-    url: "https://router.huggingface.co/v1/chat/completions",
-    key: "HF_TOKEN",
-    // The Hugging Face router has no live free provider for every model, and a
-    // paid endpoint must never be used as a silent fallback. Hugging Face is
-    // therefore opt-in: only an explicitly configured free model enables it.
-    enabled: (env) => Boolean(env.HF_FREE_MODEL || env.HF_FREE_LITE_MODEL || env.HF_FREE_VISION_MODEL),
-  },
   groq: {
     url: "https://api.groq.com/openai/v1/chat/completions",
     key: "GROQ_API_KEY",
@@ -59,16 +59,6 @@ const OPENAI_COMPATIBLE = {
 };
 
 function modelFor(providerId, env, modelAlias, vision) {
-  if (providerId === "huggingface") {
-    const override = vision
-      ? env.HF_FREE_VISION_MODEL
-      : modelAlias === "engagera-lite"
-        ? env.HF_FREE_LITE_MODEL
-        : env.HF_FREE_MODEL;
-    // No built-in default: the router only serves paid providers for the
-    // built-in ids, so an operator must name a model that is actually free.
-    return typeof override === "string" && override.trim() ? override.trim() : null;
-  }
   if (providerId === "openrouter") {
     // Lite answers on the fastest free model; every other mode uses the
     // stronger default one. Both must stay on the free tier.
@@ -94,7 +84,9 @@ export function getFreeProviders(env, { vision = false, modelAlias = "engagera-p
     if (id === "cloudflare") {
       if (!env.AI || env.CLOUDFLARE_WORKERS_FREE_PLAN !== "true") continue;
       const model = modelFor(id, env, modelAlias, vision);
-      if (model) providers.push({ id, model, kind: "workers-ai" });
+      // Workers AI models that reason answer with an empty message unless
+      // thinking is turned off, exactly like the hosted providers.
+      if (model) providers.push({ id, model, kind: "workers-ai", reasoningOff: modelAlias !== "engagera-reason" });
       continue;
     }
     if (id === "pollinations") {
@@ -204,6 +196,9 @@ async function fetchCloudflare(env, provider, body) {
     messages: body.messages,
     stream: body.stream,
     max_tokens: body.max_tokens,
+    // Without this a reasoning model spends the whole answer budget thinking
+    // and returns no visible text.
+    ...(provider.reasoningOff ? { chat_template_kwargs: { enable_thinking: false } } : {}),
   });
 
   if (body.stream) {

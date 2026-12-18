@@ -22,6 +22,15 @@ OPENROUTER_FREE_MODEL = "~z-ai/glm-latest:free"
 OPENROUTER_FREE_LITE_MODEL = "nvidia/nemotron-3.5-lightning:free"
 OPENROUTER_FREE_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 
+# Free-tier confirmations. Each one only lets a provider into the fallback chain
+# when its key is also present, so no provider is ever reached on a paid plan.
+GROQ_FREE_TIER_ONLY = "true"
+CEREBRAS_FREE_TRIAL_ONLY = "true"
+
+# This account runs Workers AI on the Workers Free plan; the provider is also
+# skipped entirely without the `AI` binding below.
+CLOUDFLARE_WORKERS_FREE_PLAN = "true"
+
 # Workers AI fallback provider (free plan only).
 [ai]
 binding = "AI"

@@ -10,7 +10,6 @@ afterEach(() => {
 
 test("uses only explicitly free-tier or free-model provider routes", () => {
   const providers = getFreeProviders({
-    HF_TOKEN: "test-hf",
     NVIDIA_API_KEY: "test-nvidia",
     GROQ_API_KEY: "test-groq",
     GROQ_FREE_TIER_ONLY: "true",
@@ -34,33 +33,17 @@ test("uses only explicitly free-tier or free-model provider routes", () => {
   assert.equal(providers.find(({ id }) => id === "nvidia").url, "https://integrate.api.nvidia.com/v1/chat/completions");
 });
 
-test("enables Hugging Face only when a free model is explicitly configured", () => {
-  // The router serves paid providers for the built-in ids, so a token alone
-  // must not put a paid endpoint in the free fallback chain.
-  assert.equal(getFreeProviders({}).some(({ id }) => id === "huggingface"), false);
-  assert.equal(getFreeProviders({ HF_TOKEN: "test-hf" }).some(({ id }) => id === "huggingface"), false);
-
+test("leaves Hugging Face out of the chain: its router serves no free provider", () => {
+  // The token alone never helped, and even an explicitly named free model
+  // fails with "not supported by any provider you have enabled", so the
+  // provider is not part of the fallback chain at all.
   const providers = getFreeProviders({
     HF_TOKEN: "test-hf",
     HF_FREE_MODEL: "Qwen/Qwen3-8B",
+    HF_FREE_LITE_MODEL: "Qwen/Qwen3-4B",
     HF_FREE_VISION_MODEL: "Qwen/Qwen2.5-VL-7B-Instruct",
   });
-  const huggingface = providers.find(({ id }) => id === "huggingface");
-  assert.equal(huggingface.model, "Qwen/Qwen3-8B");
-  assert.equal(huggingface.apiKey, "test-hf");
-  assert.equal(huggingface.url, "https://router.huggingface.co/v1/chat/completions");
-
-  const vision = getFreeProviders({
-    HF_TOKEN: "test-hf",
-    HF_FREE_VISION_MODEL: "Qwen/Qwen2.5-VL-7B-Instruct",
-  }, { vision: true }).find(({ id }) => id === "huggingface");
-  assert.equal(vision.model, "Qwen/Qwen2.5-VL-7B-Instruct");
-
-  const lite = getFreeProviders({
-    HF_TOKEN: "test-hf",
-    HF_FREE_LITE_MODEL: "Qwen/Qwen3-4B",
-  }, { modelAlias: "engagera-lite" }).find(({ id }) => id === "huggingface");
-  assert.equal(lite.model, "Qwen/Qwen3-4B");
+  assert.equal(providers.some(({ id }) => id === "huggingface"), false);
 });
 
 test("sends stream_options only to OpenRouter, which is the only endpoint that accepts it", async () => {
