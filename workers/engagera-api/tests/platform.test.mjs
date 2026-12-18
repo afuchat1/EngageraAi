@@ -519,6 +519,38 @@ test("answers identity questions itself instead of calling a model", async () =>
   assert.doesNotMatch(body.message.content, /nemotron|nvidia|openai|claude|gemini|llama/i);
 });
 
+test("answers a capability question with a model instead of the identity script", async () => {
+  const calls = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    calls.push(url.hostname);
+    if (url.hostname === "text.pollinations.ai") {
+      return response({
+        choices: [{ message: { role: "assistant", content: "I can help with writing, code, research, and planning." } }],
+      });
+    }
+    if (url.pathname.endsWith("/rest/v1/engagera_conversations")) return response([{ id: 78 }], 201);
+    if (url.pathname.endsWith("/rest/v1/engagera_messages")) return new Response(null, { status: 204 });
+    throw new Error(`unexpected request: ${url.href}`);
+  };
+  const request = new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Guest-Session-Id": "guest_capability_test_123" },
+    body: JSON.stringify({
+      model: "engagera-pro",
+      stream: false,
+      messages: [{ role: "user", content: "What are you capable of?" }],
+    }),
+  });
+  const result = await worker.fetch(request, env);
+  const body = await result.json();
+
+  assert.equal(result.status, 200);
+  assert.equal(body.message.content, "I can help with writing, code, research, and planning.");
+  assert.ok(calls.includes("text.pollinations.ai"), "the question reaches a model");
+  assert.doesNotMatch(body.message.content, /private|infrastructure/i);
+});
+
 test("removes a model's own vendor identity from its answer", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(input);

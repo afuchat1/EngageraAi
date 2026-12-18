@@ -35,6 +35,57 @@ function pageHtml() {
   </article><footer>Copyright</footer></body></html>`;
 }
 
+test("a direct search request turns web search on for every mode", async () => {
+  let searched = false;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.includes("bing.com/search")) {
+      searched = true;
+      return new Response(rssFeed(), { status: 200, headers: { "Content-Type": "application/rss+xml" } });
+    }
+    if (url.includes("en.wikipedia.org")) {
+      return new Response(JSON.stringify({ query: { search: [] } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url === "https://news.example/digital-id") {
+      return new Response(pageHtml(), { status: 200, headers: { "Content-Type": "text/html" } });
+    }
+    if (url.includes("openrouter.ai")) {
+      return new Response(JSON.stringify({
+        choices: [{ message: { role: "assistant", content: `Per the source, ${PAGE_SENTENCE}` } }],
+        usage: { prompt_tokens: 20, completion_tokens: 10 },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.includes("/rest/v1/")) {
+      return new Response(JSON.stringify([{ id: 8 }]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  };
+
+  const response = await worker.fetch(new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Guest-Session-Id": "6f1d2c3b-4a59-4e8d-9c7b-1a2b3c4d5e6f",
+    },
+    body: JSON.stringify({
+      messages: [{ role: "user", content: "Please search the web for the digital ID rollout start date." }],
+      model: "engagera-lite",
+      stream: false,
+    }),
+  }), env);
+
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(searched, true, "the web is searched without the useAfuBot flag");
+  assert.ok(payload.searchInfo?.sources?.length >= 1, "sources are returned to the caller");
+});
+
 test("web search grounds the prompt in real page contents", async () => {
   const chatBodies = [];
   globalThis.fetch = async (input, init = {}) => {
