@@ -105,7 +105,7 @@ test("web search grounds the prompt in real page contents", async () => {
           pages: {
             1: {
               title: "Digital ID",
-              extract: `${REFERENCE_SENTENCE} ${"The programme is run by the Ministry of ICT. ".repeat(6)}`,
+              extract: `${REFERENCE_SENTENCE} ${"The digital ID rollout is run by the Ministry of ICT. ".repeat(6)}`,
             },
           },
         },
@@ -344,4 +344,114 @@ test("a search hit whose page cannot be read is never exposed as a source", asyn
   assert.equal(systemPrompt.includes("https://news.example/unreadable"), false);
   assert.equal(systemPrompt.includes("A snippet the page never confirmed."), false);
   assert.match(systemPrompt, /No live results came back/);
+});
+
+function afuchatHarness(answer) {
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.startsWith("https://www.bing.com/search?")) {
+      return new Response(`
+        <ol id="b_results">
+          <li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&&p=abc&u=a1aHR0cHM6Ly9hZnVjaGF0LmNvbS9hYm91dA">AfuChat social platform</a></h2>
+            <p>A short snippet about AfuChat.</p></li>
+        </ol>
+      `, { status: 200, headers: { "Content-Type": "text/html" } });
+    }
+    if (url === "https://afuchat.com/about") {
+      return new Response(`<html><body><article>
+        <p>AfuChat is a social platform for messaging, communities and AI chat.</p>
+        <p>${"Communities, posts, stories and calls in one place. ".repeat(6)}</p>
+        </article></body></html>`, { status: 200, headers: { "Content-Type": "text/html" } });
+    }
+    if (url.includes("en.wikipedia.org")) {
+      return new Response(JSON.stringify({ query: { search: [] } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.includes("openrouter.ai")) {
+      return new Response(JSON.stringify({
+        choices: [{ message: { role: "assistant", content: answer } }],
+        usage: { prompt_tokens: 20, completion_tokens: 10 },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.includes("/rest/v1/")) {
+      return new Response(JSON.stringify([{ id: 12 }]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  };
+}
+
+async function askAboutAfuchat() {
+  return worker.fetch(new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Guest-Session-Id": "6f1d2c3b-4a59-4e8d-9c7b-1a2b3c4d5e6f",
+    },
+    body: JSON.stringify({
+      messages: [{ role: "user", content: "What is AfuChat? Tell me about the company and its products." }],
+      model: "engagera-auto",
+      stream: false,
+    }),
+  }), env);
+}
+
+test("a fetched page the answer did not use is not published as a source", async () => {
+  afuchatHarness("It is a social app people use to talk with friends and follow communities.");
+
+  const response = await askAboutAfuchat();
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.searchInfo, undefined, "an unused page is not a source");
+  assert.deepEqual(payload.crawledSources, [], "no source cards for an answer that used none");
+});
+
+test("a page the answer actually came from is published as a source", async () => {
+  afuchatHarness(
+    "AfuChat is a social platform for messaging, communities and AI chat, as described at https://afuchat.com/about.",
+  );
+
+  const response = await askAboutAfuchat();
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.searchInfo?.sources?.[0]?.url, "https://afuchat.com/about");
+  assert.equal(payload.crawledSources?.[0]?.url, "https://afuchat.com/about");
+});
+
+async function streamAboutAfuchat(answer) {
+  afuchatHarness(answer);
+  const response = await worker.fetch(new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Guest-Session-Id": "6f1d2c3b-4a59-4e8d-9c7b-1a2b3c4d5e6f",
+    },
+    body: JSON.stringify({
+      messages: [{ role: "user", content: "What is AfuChat? Tell me about the company and its products." }],
+      model: "engagera-auto",
+      stream: true,
+    }),
+  }), env);
+  const raw = await response.text();
+  const events = raw.split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice(5).trim())
+    .filter((payload) => payload && payload !== "[DONE]")
+    .map((payload) => JSON.parse(payload));
+  return events.find((event) => event.type === "done");
+}
+
+test("the streamed done event lists only the pages the answer used", async () => {
+  const unused = await streamAboutAfuchat("It is a social app people use to talk with friends.");
+  assert.deepEqual(unused.crawledSources, [], "an unused page is not listed");
+  assert.equal(unused.searchInfo, undefined);
+
+  const used = await streamAboutAfuchat(
+    "AfuChat is a social platform for messaging, communities and AI chat — see https://afuchat.com/about.",
+  );
+  assert.equal(used.crawledSources?.[0]?.url, "https://afuchat.com/about");
 });

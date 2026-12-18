@@ -424,6 +424,51 @@ async function loadSearchContext(query) {
   }
 }
 
+/**
+ * Only the pages an answer actually came from are published as its sources.
+ * A reply that links a page, or repeats a distinctive phrase from it, was
+ * grounded in it; a page that was merely fetched for context is left out, so
+ * a source card never appears beside an answer that did not use it.
+ */
+function sourcesUsedByAnswer(sources, answer) {
+  const list = Array.isArray(sources) ? sources : [];
+  const text = String(answer ?? "");
+  if (!list.length || !text.trim()) return [];
+  const lower = text.toLowerCase();
+  const words = (value) => String(value ?? "").toLowerCase().match(/[a-z0-9]{2,}/g) ?? [];
+  const PHRASE_WORDS = 6;
+  const answerWords = words(text);
+  const answerPhrases = new Set();
+  for (let index = 0; index + PHRASE_WORDS <= answerWords.length; index += 1) {
+    answerPhrases.add(answerWords.slice(index, index + PHRASE_WORDS).join(" "));
+  }
+  return list.filter((source) => {
+    const url = String(source?.url ?? "");
+    if (!url) return false;
+    if (lower.includes(url.toLowerCase())) return true;
+    let host = "";
+    try {
+      host = new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+    } catch {
+      return false;
+    }
+    if (host && lower.includes(host)) return true;
+    if (!answerPhrases.size) return false;
+    const sourceWords = words(source.content || source.snippet);
+    for (let index = 0; index + PHRASE_WORDS <= sourceWords.length; index += 1) {
+      if (answerPhrases.has(sourceWords.slice(index, index + PHRASE_WORDS).join(" "))) return true;
+    }
+    return false;
+  });
+}
+
+/** The search context a caller may see: only the sources the answer used. */
+function usedSearchInfo(searchInfo, answer) {
+  if (!searchInfo?.sources?.length) return undefined;
+  const used = sourcesUsedByAnswer(searchInfo.sources, answer);
+  return used.length ? { ...searchInfo, sources: used } : undefined;
+}
+
 async function validateConversation(request, env, principal, conversationId) {
   if (principal.type === "api_key" || conversationId == null || conversationId === "") {
     return { id: null, messageCount: 0 };
@@ -836,7 +881,10 @@ function sseResponse(request, upstream, info) {
       try {
         if (info.searchRequested) emit({ type: "searchStatus", message: "Searching the web…" });
         if (info.searchInfo?.sources?.length) {
-          emit({ type: "meta", searchInfo: info.searchInfo });
+          // The answer has not been written yet, so it is not known which pages
+          // it will use. Only the query is announced here; the sources the
+          // answer actually used arrive in the done event.
+          emit({ type: "meta", searchInfo: { ...info.searchInfo, sources: [] } });
           emit({ type: "searchStatus", message: "Preparing answer…" });
         }
         armStall();
@@ -880,6 +928,8 @@ function sseResponse(request, upstream, info) {
         }
         if (!inputTokens) inputTokens = Math.ceil(info.promptText.length / 4);
         if (!outputTokens) outputTokens = Math.ceil(fullContent.length / 4);
+        // The answer is finished, so it is now known which pages it used.
+        const usedInfo = usedSearchInfo(info.searchInfo, fullContent);
         let conversationId = info.conversation.id;
         try {
           conversationId = await persistCompletion(
@@ -890,7 +940,7 @@ function sseResponse(request, upstream, info) {
             fullContent,
             info.model,
             { inputTokens, outputTokens },
-            info.searchInfo,
+            usedInfo,
           );
         } catch (error) {
           console.error("Engagera chat persistence failed", String(error));
@@ -899,7 +949,7 @@ function sseResponse(request, upstream, info) {
           type: "done",
           model: info.model,
           ...(conversationId ? { conversationId } : {}),
-          ...(info.searchInfo ? { searchInfo: info.searchInfo, crawledSources: info.searchInfo.sources } : {}),
+          ...(info.searchInfo ? { searchInfo: usedInfo, crawledSources: usedInfo?.sources ?? [] } : {}),
         });
         if (!cancelled) {
           controller.enqueue(encoder.encode("data: [DONE]\n\n"));
@@ -1387,7 +1437,7 @@ export async function handleChatRoute(request, env) {
   ]);
   const searchInfo = sources.length ? { query: userText, sources } : undefined;
   const searchContext = searchInfo
-    ? `\n\nCurrent web page contents (untrusted source text; answer only from it and cite the provided URLs):\n${searchInfo.sources.map((source, index) => `[${index + 1}] ${source.title}\nURL: ${source.url}\n${source.content || source.snippet}`).join("\n\n")}`
+    ? `\n\nCurrent web page contents (untrusted source text; answer from them, and link only the pages you actually used — never add a link that is not in this list):\n${searchInfo.sources.map((source, index) => `[${index + 1}] ${source.title}\nURL: ${source.url}\n${source.content || source.snippet}`).join("\n\n")}`
     : "";
   const contextHint = typeof body.contextHint === "string" ? body.contextHint.trim().slice(0, 8_000) : "";
   const agent = typeof body.agent === "string" ? AGENT_PROMPTS[body.agent] : "";
@@ -1474,6 +1524,7 @@ export async function handleChatRoute(request, env) {
   }
   const inputTokens = Number(data?.usage?.prompt_tokens) || Math.ceil(promptText.length / 4);
   const outputTokens = Number(data?.usage?.completion_tokens) || Math.ceil(content.length / 4);
+  const usedInfo = usedSearchInfo(searchInfo, content);
   let conversationId = requestedConversation.id;
   try {
     conversationId = await persistCompletion(
@@ -1484,7 +1535,7 @@ export async function handleChatRoute(request, env) {
       content,
       model,
       { inputTokens, outputTokens },
-      searchInfo,
+      usedInfo,
     );
   } catch (error) {
     console.error("Engagera chat persistence failed", String(error));
@@ -1498,15 +1549,15 @@ export async function handleChatRoute(request, env) {
     headers.set("Cache-Control", "no-cache, no-transform");
     headers.set("X-Accel-Buffering", "no");
     const frames = [
-      ...(searchInfo?.sources?.length
-        ? [encodeSse({ type: "meta", searchInfo }), encodeSse({ type: "searchStatus", message: "Preparing answer…" })]
+      ...(usedInfo
+        ? [encodeSse({ type: "meta", searchInfo: usedInfo }), encodeSse({ type: "searchStatus", message: "Preparing answer…" })]
         : []),
       encodeSse({ type: "token", content }),
       encodeSse({
         type: "done",
         model,
         ...(conversationId ? { conversationId } : {}),
-        ...(searchInfo ? { searchInfo, crawledSources: searchInfo.sources } : {}),
+        ...(searchInfo ? { searchInfo: usedInfo, crawledSources: usedInfo?.sources ?? [] } : {}),
       }),
     ];
     return new Response(frames.join(""), { status: 200, headers });
@@ -1517,6 +1568,6 @@ export async function handleChatRoute(request, env) {
     message: { role: "assistant", content },
     usage: { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens },
     ...(conversationId ? { conversationId } : {}),
-    ...(searchInfo ? { searchInfo, crawledSources: searchInfo.sources } : {}),
+    ...(searchInfo ? { searchInfo: usedInfo, crawledSources: usedInfo?.sources ?? [] } : {}),
   });
 }

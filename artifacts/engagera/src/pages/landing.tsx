@@ -281,14 +281,18 @@ export default function Landing() {
             });
           },
           onDone: (doneEvt) => {
-            const rawSources = doneEvt.crawledSources?.length ? doneEvt.crawledSources : doneEvt.searchInfo?.sources;
+            // The API reports the pages the finished answer actually used; an
+            // empty list means it used none, so the earlier cards are cleared.
+            const rawSources = Array.isArray(doneEvt.crawledSources)
+              ? doneEvt.crawledSources
+              : doneEvt.searchInfo?.sources;
             setMessages((prev) => {
               const next = [...prev];
               if (!next[assistantIndex]) return prev;
               next[assistantIndex] = {
                 ...next[assistantIndex],
                 streaming: false,
-                sources: rawSources?.length ? (rawSources as Source[]) : next[assistantIndex].sources,
+                sources: Array.isArray(rawSources) ? (rawSources as Source[]) : next[assistantIndex].sources,
                 crawledUrls: doneEvt.crawledUrls ?? next[assistantIndex].crawledUrls,
                 timeInfo: doneEvt.timeInfo ?? next[assistantIndex].timeInfo,
               };

@@ -33,6 +33,12 @@ const QUERY_STOPWORDS = new Set([
   "would", "should", "please", "tell", "about", "with", "from", "that", "this",
   "these", "those", "you", "your", "its", "their", "have", "has", "had", "into",
   "out", "not", "but", "all", "any", "more", "most", "some", "than", "then",
+  // Words a question is wrapped in. They describe the request, not its
+  // subject, so a page must not qualify as a source by containing them.
+  "company", "companies", "product", "products", "information", "info",
+  "details", "detail", "latest", "recent", "news", "update", "updates",
+  "development", "developments", "sector", "industry", "market", "overview",
+  "summary", "explain", "describe", "guide", "example", "examples",
 ]);
 
 function queryTokens(query) {
@@ -41,23 +47,42 @@ function queryTokens(query) {
 }
 
 /**
+ * How many of the query's own words a page must mention to count as being
+ * about it. A question with more than one subject word needs two of them, so a
+ * page that only shares a place ("Uganda") is not mistaken for a page about the
+ * actual subject ("Uganda's mining sector").
+ */
+function requiredTokenMatches(tokens) {
+  return Math.min(tokens.length, 2);
+}
+
+/** Whether a piece of text is really about what the query asked. */
+export function coversQuery(text, query) {
+  const tokens = queryTokens(query);
+  if (!tokens.length) return true;
+  const haystack = String(text ?? "").toLowerCase();
+  return tokens.filter((token) => haystack.includes(token)).length >= requiredTokenMatches(tokens);
+}
+
+/**
  * Engines answer an obscure query with an unrelated page when they have
  * nothing relevant (a lookup for a small product once returned stock-market
- * threads). A wrong result is worse than none — it grounds the answer in the
- * wrong facts — so only results that mention the query's own subject survive,
- * and the best matches lead.
+ * threads, and a mining question once returned LinkedIn job ads). A wrong
+ * result is worse than none — it grounds the answer in the wrong facts — so
+ * only results that mention the query's own subject survive, and the best
+ * matches lead.
  */
 function keepRelevant(items, query) {
   const tokens = queryTokens(query);
   if (!tokens.length) return items;
-  const subject = tokens[0];
+  const needed = requiredTokenMatches(tokens);
   return items
     .map((item) => {
       const haystack = `${item.title ?? ""} ${item.description ?? ""} ${item.url ?? ""}`.toLowerCase();
       const score = tokens.filter((token) => haystack.includes(token)).length;
-      return { item, score, subject: haystack.includes(subject) };
+      return { item, score };
     })
-    .filter((entry) => entry.subject || entry.score >= 2)
+    .filter((entry) => entry.score >= needed)
     .sort((a, b) => b.score - a.score)
     .map((entry) => entry.item);
 }
@@ -311,6 +336,10 @@ export async function findOfficialSource(query, { timeoutMs = PAGE_CONTENT_TIMEO
     const content = extractReadableText(html).slice(0, 2_000);
     const mentions = (content.toLowerCase().match(new RegExp(host.replace(/-/g, "\\-"), "g")) ?? []).length;
     if (content.length < 200 || mentions < 2) continue;
+    // The guessed domain has to be about the question, not just about the
+    // first word in it: a place name like "Uganda" must not turn "Uganda's
+    // mining sector" into a page about something else entirely.
+    if (!coversQuery(content, query)) continue;
     const title = decodeEntities(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").trim().slice(0, 200) || host;
     return { title, url, snippet: "", content };
   }
@@ -354,10 +383,10 @@ export async function fetchReferenceSummary(query, { timeoutMs = PAGE_CONTENT_TI
     const content = typeof page?.extract === "string" ? page.extract.trim().slice(0, maxChars) : "";
     if (!page?.title || content.length < 200) return null;
     // Wikipedia answers with its closest article even when nothing really
-    // matches (a lookup for a small product once produced "Ant Group"), and an
-    // unrelated article would ground the answer in the wrong subject.
-    const tokens = queryTokens(text);
-    if (tokens.length && !String(page.title).toLowerCase().includes(tokens[0])) return null;
+    // matches (a lookup for a small product once produced "Ant Group", and a
+    // mining question once produced "Economy of Uganda"), and an unrelated
+    // article would ground the answer in the wrong subject.
+    if (!coversQuery(`${page.title} ${content}`, text)) return null;
     return {
       title: page.title,
       url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, "_"))}`,

@@ -732,7 +732,7 @@ for source in data.get("crawledSources", []):
                 <div className="border border-white/10 rounded-xl overflow-hidden">
                   <Param name="message.content" type="string">The synthesised answer incorporating content from crawled pages.</Param>
                   <Param name="crawledSources" type="Source[]">
-                    Array of pages AfuBot crawled. Each source has <code className="font-mono text-[11px]">url</code>, <code className="font-mono text-[11px]">title</code>, <code className="font-mono text-[11px]">image</code> (og:image), and <code className="font-mono text-[11px]">snippet</code>.
+                    The pages the answer actually used — only pages it linked or drew its content from. Each source has <code className="font-mono text-[11px]">url</code>, <code className="font-mono text-[11px]">title</code>, <code className="font-mono text-[11px]">image</code> (og:image), and <code className="font-mono text-[11px]">snippet</code>.
                   </Param>
                   <Param name="searchInfo" type="object">
                     Contains the internal <code className="font-mono text-[11px]">query</code> AfuBot used and a <code className="font-mono text-[11px]">sources</code> array (may overlap with crawledSources).
@@ -755,9 +755,9 @@ for source in data.get("crawledSources", []):
                 <h3 className="text-sm font-semibold mb-3 text-white/80">Event types</h3>
                 <div className="border border-white/10 rounded-xl overflow-hidden mb-5">
                   {[
-                    { event: "meta", payload: '{ "type": "meta", "searchInfo": { "query": "...", "sources": [...] }, "crawledSources": [...] }', desc: "Emitted once AfuBot has finished crawling. Contains all sources with og:images." },
+                    { event: "meta", payload: '{ "type": "meta", "searchInfo": { "query": "...", "sources": [...] }, "crawledSources": [...] }', desc: "Emitted once the web search has finished. Carries the query; the pages the answer actually used arrive in the done event." },
                     { event: "text", payload: '{ "type": "text", "text": "token" }', desc: "One or more tokens from the model. Concatenate these to build the full answer." },
-                    { event: "done", payload: '{ "type": "done", "conversationId": "...", "usage": { ... }, "timeInfo": { ... } }', desc: "Stream complete. Contains usage stats and optional timeInfo." },
+                    { event: "done", payload: '{ "type": "done", "conversationId": "...", "usage": { ... }, "timeInfo": { ... } }', desc: "Stream complete. Contains usage stats, the sources the answer used, and optional timeInfo." },
                     { event: "error", payload: '{ "type": "error", "error": "message" }', desc: "Stream failed. The connection is closed after this event." },
                   ].map((e, i) => (
                     <div key={i} className="px-4 py-3.5 border-b border-white/[0.06] last:border-0">
