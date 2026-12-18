@@ -172,6 +172,13 @@ export function useChatSession(model: string, contextHint?: string) {
               revealQueueRef.current += chunk;
               startReveal(assistantId);
             },
+            onReplace: (content: string) => {
+              // The provider stalled mid-answer; show the finished reply whole.
+              revealQueueRef.current = '';
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, text: content } : m)),
+              );
+            },
             onSearchStatus: (message: string) => {
               setMessages((prev) =>
                 prev.map((m) => (m.id === assistantId ? { ...m, searchStatus: message } : m)),

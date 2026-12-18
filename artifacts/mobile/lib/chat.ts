@@ -69,6 +69,8 @@ export interface StreamDoneEvent {
 
 export interface StreamHandlers {
   onToken?: (content: string) => void;
+  /** The finished answer replaces everything streamed so far. */
+  onReplace?: (content: string) => void;
   onMeta?: (searchInfo: SearchInfo) => void;
   onSearchStatus?: (message: string) => void;
   onDone?: (done: StreamDoneEvent) => void;
@@ -115,7 +117,9 @@ export function looksLikeImageRequest(text: string): boolean {
 }
 
 const EDGE_FUNCTION_URL = aiApiUrl('/chat');
-const REQUEST_TIMEOUT_MS = 60_000;
+// XHR applies this to the whole request, and a streaming answer can run for
+// minutes, so it must not be a short fixed cutoff that ends the reply midway.
+const REQUEST_TIMEOUT_MS = 300_000;
 function randomId(): string {
   // Do NOT use the 'uuid' package here — it needs crypto.getRandomValues(),
   // which crashes on iOS/Android. This matches the project convention.
@@ -195,6 +199,8 @@ export function streamChat(
               const evt = JSON.parse(raw) as Record<string, unknown>;
               if (evt.type === 'token' && evt.content)
                 handlers.onToken?.(evt.content as string);
+              else if (evt.type === 'replace' && evt.content)
+                handlers.onReplace?.(evt.content as string);
               else if (evt.type === 'searchStatus' && evt.message)
                 handlers.onSearchStatus?.(evt.message as string);
               else if (evt.type === 'meta' && evt.searchInfo)

@@ -2,7 +2,12 @@ import { authenticateChatRequest, corsHeaders, dbRequest, json } from "./platfor
 import { fetchPageContents, fetchReferenceSummary, searchWeb } from "./search.js";
 import { fetchFreeCompletion, freeProviderAvailability, getFreeProviders } from "./providers.js";
 
-const PROVIDER_TIMEOUT_MS = 60_000;
+// A long answer can stream for minutes, so the ceiling is generous; a provider
+// that stops sending is caught by the stall watchdog below instead of by a
+// short overall timeout that used to cut answers off mid-sentence.
+const PROVIDER_TIMEOUT_MS = 300_000;
+const PROVIDER_CONNECT_TIMEOUT_MS = 60_000;
+const STREAM_STALL_MS = 20_000;
 const MAX_MESSAGES = 80;
 const MAX_MESSAGE_CHARS = 100_000;
 const MAX_IMAGE_URL_CHARS = 8_000_000;
@@ -411,17 +416,38 @@ function pollinationsRetryDelay(response, detail) {
   return null;
 }
 
-async function requestFreeProviders(request, env, providers, messages, { stream, signal, maxTokens = 4096 } = {}) {
+/**
+ * The connect timer only guards the wait for response headers. It is cleared
+ * once they arrive, because the same signal is attached to the response body:
+ * a fixed timeout there used to abort a healthy stream while the answer was
+ * still being written.
+ */
+async function fetchWithConnectTimeout(env, provider, messages, { stream, signal, maxTokens }) {
+  const connect = new AbortController();
+  const timer = setTimeout(() => connect.abort(), PROVIDER_CONNECT_TIMEOUT_MS);
+  try {
+    return await fetchFreeCompletion(env, provider, messages, {
+      stream,
+      signal: AbortSignal.any([signal, connect.signal]),
+      maxTokens,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function requestFreeProviders(request, env, providers, messages, { stream, signal, maxTokens = 8192 } = {}) {
   const failures = [];
   for (const provider of providers) {
     try {
-      const providerSignal = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
-      let upstream = await fetchFreeCompletion(env, provider, messages, {
-        stream,
-        signal: providerSignal,
-        maxTokens,
-      });
+      let upstream = await fetchWithConnectTimeout(env, provider, messages, { stream, signal, maxTokens });
       let detail = upstream.ok ? "" : await upstream.clone().text().catch(() => "");
+      // A model with a smaller output cap rejects the larger request; one retry
+      // at the previous default keeps chat working instead of failing outright.
+      if (!upstream.ok && upstream.status === 400 && maxTokens > 4_096 && /max_tokens|max_completion_tokens/i.test(detail)) {
+        upstream = await fetchWithConnectTimeout(env, provider, messages, { stream, signal, maxTokens: 4_096 });
+        detail = upstream.ok ? "" : await upstream.clone().text().catch(() => "");
+      }
       // Pollinations throttles to one answer every 45 seconds per network and
       // reports the short wait in its body. A single retry after that wait
       // turns a spurious 402 into an answer instead of a failed request.
@@ -429,11 +455,7 @@ async function requestFreeProviders(request, env, providers, messages, { stream,
         const wait = pollinationsRetryDelay(upstream, detail);
         if (wait !== null) {
           await new Promise((resolve) => setTimeout(resolve, wait * 1000));
-          upstream = await fetchFreeCompletion(env, provider, messages, {
-            stream,
-            signal: providerSignal,
-            maxTokens,
-          });
+          upstream = await fetchWithConnectTimeout(env, provider, messages, { stream, signal, maxTokens });
           detail = upstream.ok ? "" : await upstream.clone().text().catch(() => "");
         }
       }
@@ -538,11 +560,22 @@ function sseResponse(request, upstream, info) {
   let filterBuffer = "";
   let done = false;
   let cancelled = false;
+  let stallTimer = null;
+  let finishReason = "";
   const thinkingOpen = "<thinking>";
   const thinkingClose = "</thinking>";
 
   const stream = new ReadableStream({
     async start(controller) {
+      // A provider that stops sending mid-answer ends the stream cleanly with
+      // what already arrived, instead of leaving the caller waiting forever.
+      const armStall = () => {
+        clearTimeout(stallTimer);
+        stallTimer = setTimeout(() => {
+          console.error("Engagera AI stream stalled", { ms: STREAM_STALL_MS });
+          reader.cancel().catch(() => {});
+        }, STREAM_STALL_MS);
+      };
       const emit = (value) => {
         if (!cancelled) controller.enqueue(encoder.encode(encodeSse(value)));
       };
@@ -588,6 +621,9 @@ function sseResponse(request, upstream, info) {
           }
           const delta = parsed.choices?.[0]?.delta?.content;
           if (typeof delta === "string") filterReasoning(delta);
+          if (typeof parsed.choices?.[0]?.finish_reason === "string") {
+            finishReason = parsed.choices[0].finish_reason;
+          }
           if (parsed.usage) {
             inputTokens = Number(parsed.usage.prompt_tokens) || inputTokens;
             outputTokens = Number(parsed.usage.completion_tokens) || outputTokens;
@@ -602,9 +638,11 @@ function sseResponse(request, upstream, info) {
           emit({ type: "meta", searchInfo: info.searchInfo });
           emit({ type: "searchStatus", message: "Preparing answer…" });
         }
+        armStall();
         while (!done) {
           const chunk = await reader.read();
           done = chunk.done;
+          if (!done) armStall();
           if (chunk.value) buffer += decoder.decode(chunk.value, { stream: true });
           let boundary;
           while ((boundary = buffer.indexOf("\n\n")) >= 0) {
@@ -622,6 +660,22 @@ function sseResponse(request, upstream, info) {
             controller.close();
           }
           return;
+        }
+        // A free endpoint can stop mid-sentence without a finish_reason. The
+        // text already shown is only part of the answer, so the same request
+        // is completed once more on another provider and the finished answer
+        // replaces it instead of leaving a reply cut off halfway.
+        // Some free endpoints end a stream without a finish_reason even when
+        // the answer is done, so only a stalled stream or text that stops
+        // without closing punctuation is treated as cut off.
+        const unfinished = !finishReason && !/[.!?…:;"')\]*_`|]\s*$/.test(fullContent.trim());
+        if (unfinished && info.completeAgain) {
+          emit({ type: "searchStatus", message: "Finishing the answer…" });
+          const completed = await info.completeAgain().catch(() => null);
+          if (completed && completed.length > fullContent.length) {
+            fullContent = completed;
+            emit({ type: "replace", content: completed });
+          }
         }
         if (!inputTokens) inputTokens = Math.ceil(info.promptText.length / 4);
         if (!outputTokens) outputTokens = Math.ceil(fullContent.length / 4);
@@ -658,12 +712,14 @@ function sseResponse(request, upstream, info) {
           controller.close();
         }
       } finally {
+        clearTimeout(stallTimer);
         info.cleanup();
         reader.releaseLock();
       }
     },
     async cancel() {
       cancelled = true;
+      clearTimeout(stallTimer);
       info.cleanup();
       await reader.cancel().catch(() => {});
     },
@@ -1049,7 +1105,7 @@ export async function handleChatRoute(request, env) {
     stream: wantsStream,
     signal: controller.signal,
     // Lite answers stop earlier, so they arrive sooner.
-    maxTokens: model === "engagera-lite" ? 1_024 : 4_096,
+    maxTokens: model === "engagera-lite" ? 1_024 : 8_192,
   });
   const upstream = providerResult.upstream;
   if (!upstream) {
@@ -1067,6 +1123,21 @@ export async function handleChatRoute(request, env) {
       searchInfo,
       searchRequested: wantsSearch,
       cleanup,
+      // The provider that stalled is skipped, so the retry cannot repeat the
+      // same truncated answer.
+      completeAgain: async () => {
+        const others = providers.filter((provider) => provider.id !== providerResult.provider.id);
+        if (!others.length) return null;
+        const retry = await requestFreeProviders(request, env, others, providerMessages, {
+          stream: false,
+          signal: controller.signal,
+          maxTokens: model === "engagera-lite" ? 1_024 : 8_192,
+        });
+        if (!retry.upstream) return null;
+        const data = await retry.upstream.json().catch(() => null);
+        const content = data?.choices?.[0]?.message?.content;
+        return typeof content === "string" && content.trim() ? content : null;
+      },
     });
     return response;
   }

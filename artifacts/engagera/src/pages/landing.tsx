@@ -248,6 +248,17 @@ export default function Landing() {
             }
             pendingCharsRef.current += chunk;
           },
+          onReplace: (content) => {
+            // The provider stalled mid-answer and the finished reply arrived
+            // in full; drop the buffered partial text and show it whole.
+            pendingCharsRef.current = "";
+            setMessages((prev) => {
+              if (!prev[assistantIndex]) return prev;
+              const next = [...prev];
+              next[assistantIndex] = { ...next[assistantIndex], content };
+              return next;
+            });
+          },
           onSearchStatus: (message) => {
             if (assistantIndex === -1) return;
             setMessages((prev) => {
