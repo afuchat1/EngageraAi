@@ -138,13 +138,13 @@ export default function Landing() {
     const step = () => {
       const pending = pendingCharsRef.current;
       if (pending.length > 0) {
-        // Reveal at a steady typewriter-ish pace (a few characters per
-        // frame) regardless of how the network delivered them. Fast
-        // providers (e.g. Groq) can flush an entire reply within ~20ms —
-        // without this cap the whole backlog would drain in a couple of
-        // frames and look like it "just appeared". Very long replies still
-        // scale up slightly so they don't trail the done event for too long.
-        const take = Math.min(pending.length, Math.max(3, Math.ceil(pending.length / 80)));
+        // Reveal at a steady typewriter-ish pace (twelve characters per
+        // frame — 4x the old rate) regardless of how the network delivered
+        // them. Fast providers (e.g. Groq) can flush an entire reply within
+        // ~20ms — without this cap the whole backlog would drain in a couple
+        // of frames and look like it "just appeared". Long replies scale up
+        // so they never trail the done event.
+        const take = Math.min(pending.length, Math.max(12, Math.ceil(pending.length / 20)));
         const chunk = pending.slice(0, take);
         pendingCharsRef.current = pending.slice(take);
         setMessages((prev) => {
