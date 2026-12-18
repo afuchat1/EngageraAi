@@ -17,7 +17,6 @@ export function corsHeaders(request) {
     "Cache-Control": "no-store",
     "Vary": "Origin",
     "X-Content-Type-Options": "nosniff",
-    "X-Engagera-Worker": "engagera-api",
   });
   const origin = request.headers.get("Origin");
   if (origin) {
@@ -72,7 +71,7 @@ async function readJson(request) {
 async function callAuth(env, path, options = {}) {
   const base = getSupabaseUrl(env);
   if (!base || !env.SUPABASE_ANON_KEY) {
-    return new Response(JSON.stringify({ error: "Authentication service is not configured" }), {
+    return new Response(JSON.stringify({ error: "Authentication is temporarily unavailable." }), {
       status: 503,
       headers: { "Content-Type": "application/json" },
     });
@@ -343,7 +342,7 @@ async function scopedQuery(request, env, userId, table, query, options = {}) {
       table,
       error: String(error),
     });
-    return json(request, { error: "Engagera data service is not configured" }, 503);
+    return json(request, { error: "Engagera data service is temporarily unavailable." }, 503);
   }
 }
 
@@ -609,7 +608,7 @@ async function handleDocuments(request, env, userId, pathParts) {
       if (!result.ok) return json(request, { error: "Document search failed" }, 502);
       return json(request, { results: await result.json() });
     } catch {
-      return json(request, { error: "Document search is not configured" }, 503);
+      return json(request, { error: "Document search is temporarily unavailable." }, 503);
     }
   }
 

@@ -71,20 +71,16 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
     }
     if (!methodAllowed(request, path)) {
-      return json(request, { error: "Method not allowed", worker: "engagera-api" }, 405);
+      return json(request, { error: "Method not allowed" }, 405);
     }
     if (path === "/healthz" || path === "/v1/healthz" || path === "/v1/ai/healthz") {
+      // Liveness only: nothing about the backend, its vendors or its data
+      // plane is published here.
       return json(request, {
         status: "ok",
-        worker: "engagera-api",
+        service: "Engagera API",
         version: "2",
         apiBase: "https://api.afuchat.com/v1/ai",
-        backend: "Engagera API",
-        dataPlane: "Supabase Auth and PostgREST (server-side)",
-        nativeFreeAiRoutes: ["chat", "reply", "models", "image", "transcribe", "tools/generate"],
-        providerConfiguredFeatures: ["vision", "speech-transcription"],
-        unsupportedFreeAiFeatures: ["audio-synthesis", "video-generation"],
-        edgeFunctions: [],
       });
     }
 
@@ -130,6 +126,6 @@ export default {
       return handleDatasetExportRoute(request, env);
     }
 
-    return json(request, { error: "Not found", worker: "engagera-api" }, 404);
+    return json(request, { error: "Not found" }, 404);
   },
 };

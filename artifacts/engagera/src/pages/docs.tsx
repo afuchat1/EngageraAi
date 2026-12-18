@@ -310,13 +310,13 @@ export default function Docs() {
             {/* Overview */}
             <Section id="overview" title="Overview" icon={Layers}>
               <p className="text-white/65 leading-relaxed mb-4 text-[15px]">
-                The Engagera API is a unified AI gateway built by AfuAI. A single endpoint, a single API key, and six purpose-built models — your request is intelligently routed to the best underlying provider without you ever needing to configure or manage them.
+                The Engagera API is a unified AI gateway built by AfuAI. A single endpoint, a single API key, and six purpose-built models — Engagera handles routing, capacity and failover for you, so you never configure or manage anything behind it.
               </p>
               <div className="grid sm:grid-cols-3 gap-3 mt-6">
                 {[
-                  { icon: Zap, title: "One API", body: "One endpoint for all models. No juggling between multiple provider SDKs." },
+                  { icon: Zap, title: "One API", body: "One endpoint for every Engagera model. No extra SDKs to wire up." },
                   { icon: Key, title: "Secure", body: "API keys are hashed at rest. Keys never leave Engagera's servers." },
-                  { icon: Layers, title: "Auto-routing", body: "Our router picks the optimal model version and failover automatically." },
+                  { icon: Layers, title: "Auto-routing", body: "Engagera picks the right model version and handles failover automatically." },
                 ].map(({ icon: Icon, title, body }) => (
                   <div key={title} className="p-4 border border-white/10 rounded-xl bg-white/[0.02]">
                     <Icon className="w-4 h-4 text-white/40 mb-3" />
@@ -399,7 +399,7 @@ export default function Docs() {
             {/* Models */}
             <Section id="models" title="Models" icon={Layers}>
               <p className="text-white/60 text-sm leading-relaxed mb-6">
-                Six purpose-built models, including a private high-reasoning mode for complex analysis. All provider details are abstracted — you work with Engagera model IDs only.
+                Six purpose-built models, including a private high-reasoning mode for complex analysis. Every implementation detail stays behind Engagera — you work with Engagera model IDs only.
               </p>
               <div className="grid sm:grid-cols-2 gap-3">
                 <ModelCard id="engagera-lite" name="Engagera Lite" tagline="Fast responses for simple queries" speed={100} quality={55} />
@@ -638,7 +638,7 @@ print(data["message"]["content"])`} />
                   { code: "403", name: "Forbidden", body: "The request is not permitted for your account tier." },
                   { code: "429", name: "Rate Limited", body: "The request was throttled. Please retry shortly." },
                   { code: "500", name: "Server Error", body: "Something went wrong on our end. Retrying after a short delay usually resolves this." },
-                  { code: "503", name: "Model Unavailable", body: "All models in the routing chain are temporarily unavailable. Try again shortly." },
+                  { code: "503", name: "Service Unavailable", body: "Engagera is temporarily unavailable. Try again shortly." },
                 ].map((e, i) => (
                   <div key={i} className="flex gap-4 px-4 py-3.5 border-b border-white/[0.06] last:border-0 hover:bg-white/[0.02] transition-colors">
                     <code className="text-xs font-mono text-white/60 w-10 shrink-0 mt-0.5">{e.code}</code>

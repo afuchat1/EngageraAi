@@ -381,9 +381,13 @@ async function fetchNewsResults(query, limit = 15) {
     ["Bing News", `https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=RSS`],
     ["Google News", `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`],
   ];
-  const lists = await Promise.all(feeds.map(async ([source, url]) => {
+  const lists = await Promise.all(feeds.map(async ([, url]) => {
     const xml = await fetchText(url, { Accept: "application/rss+xml, application/xml, text/xml, */*" });
-    return xml ? parseRssFeed(xml, source) : [];
+    // The feed's own name is an internal detail; when an item has no publisher
+    // tag, fall back to the article's domain so callers never see the source.
+    return xml
+      ? parseRssFeed(xml, "").map((item) => ({ ...item, source: item.source || hostOf(item.url) }))
+      : [];
   }));
   const seen = new Set();
   return lists.flat()

@@ -13,12 +13,16 @@ export type EngageraServerErrorCode =
   | "invalid_session"
   | "auth_unavailable"
   | "rate_limit_exceeded"
-  | "free_provider_limit"
-  | "free_provider_unavailable"
-  | "free_model_unavailable"
+  | "capacity_exceeded"
+  | "service_unavailable"
+  | "model_unavailable"
   | "image_too_large"
   | "invalid_image_response"
-  | "image_generation_failed";
+  | "image_generation_failed"
+  // Legacy codes kept for older deployments that still return them.
+  | "free_provider_limit"
+  | "free_provider_unavailable"
+  | "free_model_unavailable";
 
 /** Codes derived from the HTTP status when the API sends no `code`. */
 export type EngageraHttpErrorCode =
@@ -76,7 +80,7 @@ export class EngageraAuthError extends EngageraError {
   }
 }
 
-/** 429: a rate limit or exhausted free-provider limit. */
+/** 429: a rate limit, or Engagera capacity reached for the moment. */
 export class EngageraRateLimitError extends EngageraError {
   readonly retryAfter?: string;
 
@@ -90,7 +94,7 @@ export class EngageraRateLimitError extends EngageraError {
   }
 }
 
-/** 400/413/422: the request was rejected before it reached a provider. */
+/** 400/413/422: the request was rejected before it was processed. */
 export class EngageraValidationError extends EngageraError {
   constructor(message: string, options?: EngageraErrorOptions) {
     super(message, { status: 400, code: "invalid_request", ...options });
@@ -107,13 +111,12 @@ export class EngageraNotFoundError extends EngageraError {
 }
 
 /**
- * 5xx: every configured free provider is unavailable or out of quota.
- * No paid fallback is attempted, so retrying later or switching provider is
- * the only recovery.
+ * 5xx: Engagera itself is temporarily unavailable. Retrying after a short
+ * delay is the only recovery; the API never exposes what sits behind it.
  */
 export class EngageraProviderError extends EngageraError {
   constructor(message: string, options?: EngageraErrorOptions) {
-    super(message, { status: 503, code: "free_provider_unavailable", ...options });
+    super(message, { status: 503, code: "service_unavailable", ...options });
     this.name = "EngageraProviderError";
   }
 }
@@ -148,11 +151,14 @@ function statusToCode(status?: number): EngageraErrorCode {
 }
 
 const PROVIDER_CODES = new Set<string>([
-  "free_provider_unavailable",
-  "free_model_unavailable",
+  "service_unavailable",
+  "model_unavailable",
   "image_too_large",
   "invalid_image_response",
   "image_generation_failed",
+  // Legacy codes from older deployments.
+  "free_provider_unavailable",
+  "free_model_unavailable",
 ]);
 
 /**
@@ -177,7 +183,7 @@ export function errorFromResponse(
   if (code === "invalid_api_key" || code === "invalid_session") {
     return new EngageraAuthError(message, code);
   }
-  if (code === "rate_limit_exceeded" || code === "free_provider_limit") {
+  if (code === "rate_limit_exceeded" || code === "capacity_exceeded" || code === "free_provider_limit") {
     return new EngageraRateLimitError(message, { ...options, retryAfter });
   }
   if (code === "auth_unavailable" || PROVIDER_CODES.has(code) || status >= 500) {

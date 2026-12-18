@@ -323,7 +323,7 @@ export function useChatSession(model: string, contextHint?: string) {
     }
 
     // When the user has attached an image, we route to vision analysis / image
-    // editing — NOT to the Flux text-to-image generator.
+    // editing — NOT to the text-to-image generator.
     const hasImage = !!pendingImage;
     const isImageReq = !hasImage && looksLikeImageRequest(text);
 

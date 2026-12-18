@@ -235,12 +235,16 @@ Codes returned by the API:
 | `invalid_session` | `EngageraAuthError` | The session token expired or is invalid |
 | `auth_unavailable` | `EngageraProviderError` | The auth service is briefly down — retry |
 | `rate_limit_exceeded` | `EngageraRateLimitError` | Too many requests |
-| `free_provider_limit` | `EngageraRateLimitError` | Every free AI provider hit its quota |
-| `free_provider_unavailable` | `EngageraProviderError` | No free provider answered — retry later |
-| `free_model_unavailable` | `EngageraProviderError` | The requested model has no free provider |
+| `capacity_exceeded` | `EngageraRateLimitError` | Engagera is at capacity — retry after `Retry-After` |
+| `service_unavailable` | `EngageraProviderError` | Engagera is briefly unavailable — retry later |
+| `model_unavailable` | `EngageraProviderError` | That Engagera model is not available right now |
 | `image_too_large` | `EngageraProviderError` | Generated image exceeded the size limit |
-| `invalid_image_response` | `EngageraProviderError` | The image provider returned a non-image |
-| `image_generation_failed` | `EngageraProviderError` | Image generation failed upstream |
+| `invalid_image_response` | `EngageraProviderError` | Image generation could not be completed |
+| `image_generation_failed` | `EngageraProviderError` | Image generation failed |
+
+Older deployments may still send `free_provider_limit`,
+`free_provider_unavailable` or `free_model_unavailable`; the SDK maps them to
+the same classes.
 
 When the API sends no code, the SDK derives one from the status:
 `invalid_request` (400), `unauthorized` (401), `forbidden` (403),

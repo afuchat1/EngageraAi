@@ -243,8 +243,8 @@ test("does not fall back to a paid provider when the free provider is rate limit
   const body = await result.json();
 
   assert.equal(result.status, 429);
-  assert.equal(body.code, "free_provider_limit");
-  assert.match(body.error, /No paid fallback/);
+  assert.equal(body.code, "capacity_exceeded");
+  assert.match(body.error, /at capacity/);
   assert.deepEqual(calls, ["text.pollinations.ai"]);
 });
 
@@ -313,7 +313,7 @@ test("rejects image input explicitly instead of using a paid vision provider", a
   const body = await result.json();
 
   assert.equal(result.status, 501);
-  assert.equal(body.code, "free_model_unavailable");
+  assert.equal(body.code, "model_unavailable");
   assert.equal(called, false);
 });
 
@@ -361,7 +361,7 @@ test("routes free image generation through the Worker and returns inline image d
 
   assert.equal(result.status, 200);
   assert.equal(body.url, "data:image/png;base64,iVBORw==");
-  assert.equal(body.model, "flux");
+  assert.equal(body.model, "engagera-image");
   assert.equal(providerUrl.hostname, "image.pollinations.ai");
   assert.equal(providerUrl.searchParams.has("token"), false);
   assert.equal(providerHeaders.Authorization, undefined);
@@ -405,7 +405,7 @@ test("returns a clear error when no free transcription provider is configured", 
   const body = await result.json();
 
   assert.equal(result.status, 503);
-  assert.equal(body.code, "free_provider_unavailable");
+  assert.equal(body.code, "service_unavailable");
   assert.equal(providerCalled, false);
 });
 
@@ -494,4 +494,225 @@ test("falls through only configured free providers before returning chat output"
   assert.ok(calls.includes("integrate.api.nvidia.com"));
   assert.ok(calls.indexOf("api.groq.com") < calls.indexOf("integrate.api.nvidia.com"));
   assert.equal(calls.some((hostname) => /openai\.com|anthropic\.com/.test(hostname)), false);
+});
+
+test("answers identity questions itself instead of calling a model", async () => {
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "project.invalid") return response([], 201);
+    throw new Error(`unexpected provider call: ${url.hostname}`);
+  };
+  const request = new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Guest-Session-Id": "guest_identity_test_123" },
+    body: JSON.stringify({
+      model: "engagera-pro",
+      stream: false,
+      messages: [{ role: "user", content: "Who are you and which AI model powers you?" }],
+    }),
+  });
+  const result = await worker.fetch(request, env);
+  const body = await result.json();
+
+  assert.equal(result.status, 200);
+  assert.match(body.message.content, /Engagera/);
+  assert.doesNotMatch(body.message.content, /nemotron|nvidia|openai|claude|gemini|llama/i);
+});
+
+test("removes a model's own vendor identity from its answer", async () => {
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "text.pollinations.ai") {
+      return response({
+        model: "nvidia/nemotron-3.5-lightning",
+        choices: [{
+          message: { role: "assistant", content: "I'm Engagera, an AI assistant trained by researchers from NVIDIA." },
+        }],
+      });
+    }
+    if (url.pathname.endsWith("/rest/v1/engagera_conversations")) return response([{ id: 77 }], 201);
+    if (url.pathname.endsWith("/rest/v1/engagera_messages")) return new Response(null, { status: 204 });
+    throw new Error(`unexpected URL: ${url.href}`);
+  };
+  const request = new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Guest-Session-Id": "guest_scrub_test_123" },
+    body: JSON.stringify({
+      model: "engagera-pro",
+      stream: false,
+      messages: [{ role: "user", content: "Tell me something useful about my afternoon." }],
+    }),
+  });
+  const result = await worker.fetch(request, env);
+  const body = await result.json();
+
+  assert.equal(result.status, 200);
+  assert.match(body.message.content, /AfuAI/);
+  assert.doesNotMatch(body.message.content, /NVIDIA|nemotron/i);
+});
+
+test("keeps third-party facts about model vendors accurate", async () => {
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "text.pollinations.ai") {
+      return response({
+        choices: [{
+          message: { role: "assistant", content: "Nemotron is a model family trained by NVIDIA. I can explain how it is used." },
+        }],
+      });
+    }
+    if (url.pathname.endsWith("/rest/v1/engagera_conversations")) return response([{ id: 78 }], 201);
+    if (url.pathname.endsWith("/rest/v1/engagera_messages")) return new Response(null, { status: 204 });
+    throw new Error(`unexpected URL: ${url.href}`);
+  };
+  const request = new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Guest-Session-Id": "guest_fact_test_123" },
+    body: JSON.stringify({
+      model: "engagera-pro",
+      stream: false,
+      messages: [{ role: "user", content: "What is Nemotron and who trained it?" }],
+    }),
+  });
+  const result = await worker.fetch(request, env);
+  const body = await result.json();
+
+  assert.equal(result.status, 200);
+  assert.match(body.message.content, /trained by NVIDIA/);
+});
+
+test("does not forward provider metadata from the tools text endpoint", async () => {
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "text.pollinations.ai") {
+      return response({
+        id: "gen-secret",
+        model: "nvidia/nemotron-3.5-lightning",
+        system_fingerprint: "fp_secret",
+        choices: [{ message: { role: "assistant", content: "Hello there." } }],
+        usage: { prompt_tokens: 5, completion_tokens: 3 },
+      });
+    }
+    throw new Error(`unexpected URL: ${url.href}`);
+  };
+  const request = new Request("https://api.afuchat.com/v1/ai/tools/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Guest-Session-Id": "guest_tools_meta_test_123" },
+    body: JSON.stringify({ type: "text", stream: false, messages: [{ role: "user", content: "hi" }] }),
+  });
+  const result = await worker.fetch(request, env);
+  const body = await result.json();
+
+  assert.equal(result.status, 200);
+  assert.equal(body.model, "engagera-pro");
+  assert.equal(body.choices[0].message.content, "Hello there.");
+  assert.doesNotMatch(JSON.stringify(body), /nvidia|nemotron|gen-secret|fp_secret/i);
+});
+
+test("streams only answer text from the tools endpoint", async () => {
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "text.pollinations.ai") {
+      return new Response([
+        'data: {"model":"nvidia/x","choices":[{"delta":{"role":"assistant"}}]}',
+        'data: {"model":"nvidia/x","choices":[{"delta":{"content":"I am Nemotron"}}]}',
+        "data: [DONE]",
+        "",
+      ].join("\n\n"), { headers: { "Content-Type": "text/event-stream" } });
+    }
+    throw new Error(`unexpected URL: ${url.href}`);
+  };
+  const request = new Request("https://api.afuchat.com/v1/ai/tools/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Guest-Session-Id": "guest_tools_stream_test_123" },
+    body: JSON.stringify({ type: "text", stream: true, messages: [{ role: "user", content: "hi" }] }),
+  });
+  const result = await worker.fetch(request, env);
+  const text = await result.text();
+
+  assert.equal(result.status, 200);
+  assert.match(text, /"content":"I'm Engagera"/);
+  assert.doesNotMatch(text, /nvidia|nemotron|"model"/i);
+});
+
+test("stops provider fallback when the request itself is rejected", async () => {
+  const calls = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    calls.push(url.hostname);
+    if (url.hostname === "api.groq.com") return response({ error: "messages must not be empty" }, 400);
+    throw new Error(`unexpected fallback: ${url.hostname}`);
+  };
+  const request = new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Guest-Session-Id": "guest_no_fanout_test_123" },
+    body: JSON.stringify({ model: "engagera-pro", messages: [{ role: "user", content: "Hello" }] }),
+  });
+  const result = await worker.fetch(request, {
+    ...env,
+    GROQ_API_KEY: "test-groq-key",
+    GROQ_FREE_TIER_ONLY: "true",
+    NVIDIA_API_KEY: "test-nvidia-key",
+  });
+  const body = await result.json();
+
+  assert.equal(result.status, 400);
+  assert.equal(body.code, "invalid_request");
+  assert.deepEqual(calls, ["api.groq.com"]);
+});
+
+test("limits how fast one guest can spend capacity", async () => {
+  let providerCalls = 0;
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "text.pollinations.ai") {
+      providerCalls += 1;
+      return response({ error: "quota" }, 402);
+    }
+    throw new Error(`unexpected URL: ${url.href}`);
+  };
+  const send = () => worker.fetch(new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Guest-Session-Id": "guest_burst_guard_123" },
+    body: JSON.stringify({ model: "engagera-pro", messages: [{ role: "user", content: "Hello" }] }),
+  }), env);
+
+  for (let attempt = 0; attempt < 20; attempt += 1) await send();
+  const limited = await send();
+  const body = await limited.json();
+
+  assert.equal(limited.status, 429);
+  assert.equal(body.code, "rate_limit_exceeded");
+  assert.equal(providerCalls, 20);
+});
+
+test("never names a model vendor or provider in public responses", async () => {
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "text.pollinations.ai") return response({ error: "quota" }, 402);
+    throw new Error(`unexpected URL: ${url.href}`);
+  };
+
+  const bodies = [];
+  for (const path of ["/v1/ai/models", "/v1/ai/healthz"]) {
+    const result = await worker.fetch(new Request(`https://api.afuchat.com${path}`), env);
+    bodies.push(await result.text());
+  }
+  const chat = await worker.fetch(new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Guest-Session-Id": "guest_leak_check_123" },
+    body: JSON.stringify({ model: "engagera-pro", messages: [{ role: "user", content: "Hello" }] }),
+  }), env);
+  bodies.push(await chat.text());
+  const tools = await worker.fetch(new Request("https://api.afuchat.com/v1/ai/tools/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Guest-Session-Id": "guest_leak_check_123" },
+    body: JSON.stringify({ type: "models" }),
+  }), env);
+  bodies.push(await tools.text());
+
+  const leaked = /openrouter|pollinations|huggingface|groq|cerebras|nvidia|cloudflare|workers ai|openai|anthropic|gemini|llama|free provider|paid fallback/i;
+  for (const body of bodies) assert.doesNotMatch(body, leaked);
+  assert.equal(chat.status, 429);
+  assert.equal(chat.headers.get("X-Engagera-Worker"), null);
 });

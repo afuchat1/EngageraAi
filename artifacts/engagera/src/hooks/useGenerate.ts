@@ -1,20 +1,22 @@
 /**
- * usePollinations — React hooks for the Pollinations.AI gateway edge function.
+ * useGenerate — React hooks for Engagera's generation API.
  *
  * Exports:
- *   usePollinationsText()   — streaming or non-streaming text generation
- *   usePollinationsImage()  — image generation (returns URL)
- *   usePollinationsAudio()  — TTS → MP3 blob URL for playback
- *   usePollinationsVideo()  — video generation (returns URL)
+ *   useGenerateText()   — streaming or non-streaming text generation
+ *   useGenerateImage()  — image generation (returns URL)
+ *   useGenerateAudio()  — TTS → MP3 blob URL for playback
+ *   useGenerateVideo()  — video generation (returns URL)
+ *
+ * Everything here talks to Engagera only; model routing stays on the server.
  */
 
 import { useState, useCallback } from "react";
 import { apiUrl, getAccessToken } from "@/lib/engagera";
 
-export const POLLINATIONS_FN = apiUrl("/tools/generate");
+export const GENERATE_FN = apiUrl("/tools/generate");
 
 // ── Shared auth header builder ────────────────────────────────────────────────
-export async function buildPollinationsHeaders(): Promise<Record<string, string>> {
+export async function buildGenerateHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const token = await getAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -22,8 +24,8 @@ export async function buildPollinationsHeaders(): Promise<Record<string, string>
 }
 
 async function callFn(body: object): Promise<Response> {
-  const headers = await buildPollinationsHeaders();
-  const res = await fetch(POLLINATIONS_FN, {
+  const headers = await buildGenerateHeaders();
+  const res = await fetch(GENERATE_FN, {
     method:  "POST",
     headers,
     body:    JSON.stringify(body),
@@ -39,7 +41,6 @@ async function callFn(body: object): Promise<Response> {
 export interface TextModel {
   id: string;
   name: string;
-  provider: string;
   category: string;
 }
 export interface ImageModel {
@@ -49,7 +50,7 @@ export interface ImageModel {
 }
 
 // ── Text generation ───────────────────────────────────────────────────────────
-export function usePollinationsText() {
+export function useGenerateText() {
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
 
@@ -64,11 +65,11 @@ export function usePollinationsText() {
   ): Promise<string> => {
     setLoading(true);
     setError(null);
-    const { model = "openai", system, stream = true, onToken } = options;
+    const { model = "engagera-pro", system, stream = true, onToken } = options;
 
     try {
-      const headers = await buildPollinationsHeaders();
-      const res = await fetch(POLLINATIONS_FN, {
+      const headers = await buildGenerateHeaders();
+      const res = await fetch(GENERATE_FN, {
         method:  "POST",
         headers,
         body:    JSON.stringify({ type: "text", model, messages, system, stream }),
@@ -135,7 +136,7 @@ export interface ImageResult {
   seed?:  number;
 }
 
-export function usePollinationsImage() {
+export function useGenerateImage() {
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
 
@@ -169,7 +170,7 @@ export function usePollinationsImage() {
 export const VOICE_OPTIONS = ["alloy", "echo", "fable", "onyx", "nova", "shimmer"] as const;
 export type Voice = (typeof VOICE_OPTIONS)[number];
 
-export function usePollinationsAudio() {
+export function useGenerateAudio() {
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
 
@@ -201,7 +202,7 @@ export interface VideoResult {
   prompt:  string;
 }
 
-export function usePollinationsVideo() {
+export function useGenerateVideo() {
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
 
