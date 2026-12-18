@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
+import { apiUrl, getAccessToken } from "@/lib/engagera";
 
 // Thin hand-written client for the Admin API — kept separate from the
 // generated api-client-react surface since these endpoints are read-only
@@ -335,10 +336,26 @@ export function useOverrideCandidate() {
   });
 }
 
+// The file is streamed by our own API, so the download stays on the API
+// origin and no storage URL ever reaches the browser.
 export function useDatasetDownloadUrl() {
   return useMutation({
-    mutationFn: (path: string) =>
-      customFetch<{ url: string }>(`/api/admin/dataset-download?path=${encodeURIComponent(path)}`),
+    mutationFn: async (path: string) => {
+      const token = await getAccessToken();
+      const res = await fetch(apiUrl(`/admin/dataset-download?path=${encodeURIComponent(path)}`), {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      if (!res.ok) throw new Error("Download failed");
+      const blob = await res.blob();
+      const href = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = path.split("/").pop() || "dataset.jsonl";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(href);
+    },
   });
 }
 

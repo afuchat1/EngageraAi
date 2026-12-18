@@ -15,13 +15,13 @@ export default function Infrastructure() {
         <div className="flex items-start gap-[2vw] py-[2.4vh] border-t border-white/10">
           <span className="font-mono text-[1vw] text-muted pt-[0.3vh] w-[3vw]">01</span>
           <p className="font-body text-[2vw] leading-snug text-primary max-w-[58vw]">
-            Supabase-backed: Postgres, auth, and storage in one platform
+            Managed Postgres, auth, and storage in one platform
           </p>
         </div>
         <div className="flex items-start gap-[2vw] py-[2.4vh] border-t border-white/10">
           <span className="font-mono text-[1vw] text-muted pt-[0.3vh] w-[3vw]">02</span>
           <p className="font-body text-[2vw] leading-snug text-primary max-w-[58vw]">
-            Business logic runs entirely in Supabase Edge Functions — no servers to manage
+            Business logic runs entirely on edge functions — no servers to manage
           </p>
         </div>
         <div className="flex items-start gap-[2vw] py-[2.4vh] border-t border-b border-white/10">

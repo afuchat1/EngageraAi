@@ -497,12 +497,14 @@ async function handleConversation(request, env, user, guestId, pathParts, url) {
       }
       const row = created.data[0];
       if (validMessages.length) {
+        // PostgREST bulk inserts (PGRST102) require every row to carry the same
+        // keys, so token_count and metadata are always present.
         const persisted = validMessages.map((message) => ({
           conversation_id: row.id,
           role: message.role,
           content: message.content,
-          ...(Number.isFinite(message.token_count) ? { token_count: message.token_count } : {}),
-          ...(message.metadata && typeof message.metadata === "object" ? { metadata: message.metadata } : {}),
+          token_count: Number.isFinite(message.token_count) ? message.token_count : 0,
+          metadata: message.metadata && typeof message.metadata === "object" ? message.metadata : null,
         }));
         const saved = await dbRequest(env, "engagera_messages", {
           method: "POST",

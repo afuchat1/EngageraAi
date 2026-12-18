@@ -43,7 +43,7 @@ export function setUrlMapper(mapper: ((path: string) => string) | null): void {
 
 /**
  * Set a fallback bearer token used when the auth token getter returns null
- * (e.g. the Supabase anon key for unauthenticated / guest requests).
+ * (e.g. a public key for unauthenticated / guest requests).
  * Pass `null` to clear.
  */
 export function setFallbackBearerToken(token: string | null): void {
@@ -406,7 +406,7 @@ export async function customFetch<T = unknown>(
     if (_authTokenGetter) {
       bearer = await _authTokenGetter();
     }
-    // Fall back to the configured anon/fallback token (e.g. Supabase anon key for guests)
+    // Fall back to the configured anon/fallback token (e.g. a public key for guests)
     if (!bearer && _fallbackBearerToken) {
       bearer = _fallbackBearerToken;
     }
@@ -417,8 +417,8 @@ export async function customFetch<T = unknown>(
   }
 
   // Attach guest session ID whenever it is set — include it alongside the bearer
-  // token so Edge Functions using optionalAuth() can identify guest sessions even
-  // when the Supabase anon key is used as a fallback Bearer token.
+  // token so the API can identify guest sessions even when a public fallback
+  // token is used as the Bearer token.
   if (_guestSessionId && !headers.has("x-guest-session-id")) {
     headers.set("x-guest-session-id", _guestSessionId);
   }

@@ -105,10 +105,13 @@ test("admin overview is served natively without an edge function hop", async () 
   assertNoEdgeFunctionCalls(calls);
 });
 
-test("admin dataset download signs a Storage URL through the Worker", async () => {
+test("admin dataset download streams the file without exposing the storage host", async () => {
   const calls = adminFetch([
-    ["/storage/v1/object/sign/datasets/", () =>
-      response({ signedURL: "/object/sign/datasets/engagera-dataset-v1.jsonl?token=abc" })],
+    ["/storage/v1/object/datasets/", () =>
+      new Response('{"example":1}\n', {
+        status: 200,
+        headers: { "Content-Type": "application/jsonl" },
+      })],
   ]);
 
   const result = await worker.fetch(
@@ -120,10 +123,9 @@ test("admin dataset download signs a Storage URL through the Worker", async () =
   );
 
   assert.equal(result.status, 200);
-  assert.equal(
-    (await result.json()).url,
-    "https://project.invalid/storage/v1/object/sign/datasets/engagera-dataset-v1.jsonl?token=abc",
-  );
+  assert.equal(await result.text(), '{"example":1}\n');
+  assert.equal(result.headers.get("Content-Disposition"), 'attachment; filename="engagera-dataset-v1.jsonl"');
+  assert.equal(result.headers.get("Cache-Control"), "no-store");
   assertNoEdgeFunctionCalls(calls);
 });
 

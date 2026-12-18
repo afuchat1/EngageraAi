@@ -569,12 +569,26 @@ async function persistCompletion(env, principal, conversation, query, content, m
       });
     }
     if (conversationId) {
+      // PostgREST bulk inserts (PGRST102) require every row to carry the same
+      // keys, so both rows always include token_count and metadata.
       const saved = await dbRequest(env, "engagera_messages", {
         method: "POST",
         prefer: "return=minimal",
         body: [
-          { conversation_id: conversationId, role: "user", content: query, token_count: usage.inputTokens },
-          { conversation_id: conversationId, role: "assistant", content, token_count: usage.outputTokens, metadata },
+          {
+            conversation_id: conversationId,
+            role: "user",
+            content: query,
+            token_count: usage.inputTokens ?? 0,
+            metadata: null,
+          },
+          {
+            conversation_id: conversationId,
+            role: "assistant",
+            content,
+            token_count: usage.outputTokens ?? 0,
+            metadata,
+          },
         ],
       });
       if (!saved.response.ok) console.warn("Engagera conversation messages were not saved", saved.response.status);

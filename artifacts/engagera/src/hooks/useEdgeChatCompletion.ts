@@ -119,9 +119,9 @@ export function useEdgeChatCompletion() {
 }
 
 // ── Real streaming ───────────────────────────────────────────────────────────
-// The edge function responds with `Content-Type: text/event-stream` and
-// emits one `data: {...}\n\n` frame per token as the upstream LLM produces
-// it (see supabase/functions/chat/index.ts). This reads that stream
+// The API responds with `Content-Type: text/event-stream` and
+// emits one `data: {...}\n\n` frame per token as the upstream model produces
+// it. This reads that stream
 // incrementally via `body.getReader()` instead of buffering the whole
 // response with `res.json()`, so the UI can render tokens as they arrive.
 export interface StreamDoneEvent {

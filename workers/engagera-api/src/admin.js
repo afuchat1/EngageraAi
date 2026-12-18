@@ -294,16 +294,20 @@ async function handleDatasetDownload(request, env, url) {
   const storagePath = (url.searchParams.get("path") || "").trim();
   if (!storagePath) return json(request, { error: "path is required" }, 400);
   if (storagePath.includes("..")) return json(request, { error: "Invalid path" }, 400);
-  const response = await storageRequest(
-    env,
-    `object/sign/datasets/${storagePath.split("/").map(encodeURIComponent).join("/")}`,
-    { method: "POST", contentType: "application/json", body: JSON.stringify({ expiresIn: 300 }) },
-  );
-  const body = await response.json().catch(() => null);
-  if (!response.ok || !body?.signedURL) {
-    return json(request, { error: body?.message || "Could not sign the dataset file" }, 502);
-  }
-  return json(request, { url: `${getSupabaseUrl(env)}/storage/v1${body.signedURL}` });
+  // Stream the snapshot through the API instead of handing the browser a
+  // signed storage URL, so the storage host is never exposed to a client.
+  const encoded = storagePath.split("/").map(encodeURIComponent).join("/");
+  const response = await storageRequest(env, `object/datasets/${encoded}`);
+  if (!response.ok) return json(request, { error: "Could not read the dataset file" }, 502);
+  const filename = (storagePath.split("/").pop() || "dataset.jsonl").replace(/[^\w.-]/g, "_");
+  return new Response(response.body, {
+    status: 200,
+    headers: {
+      "Content-Type": response.headers.get("Content-Type") || "application/octet-stream",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "no-store",
+    },
+  });
 }
 
 async function handleApiKeyAction(request, env, rest, action) {

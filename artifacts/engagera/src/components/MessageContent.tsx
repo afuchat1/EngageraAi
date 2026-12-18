@@ -79,7 +79,7 @@ const BRAND_NAMES: Record<string, string> = {
   "youtube.com": "YouTube", "reddit.com": "Reddit", "discord.com": "Discord",
   "slack.com": "Slack", "notion.so": "Notion", "figma.com": "Figma",
   "openai.com": "OpenAI", "anthropic.com": "Anthropic", "huggingface.co": "HuggingFace",
-  "supabase.com": "Supabase", "firebase.google.com": "Firebase",
+  "firebase.google.com": "Firebase",
   "cloudflare.com": "Cloudflare", "vercel.com": "Vercel", "netlify.com": "Netlify",
   "stripe.com": "Stripe", "paypal.com": "PayPal",
   "stackoverflow.com": "Stack Overflow", "npmjs.com": "npm", "pypi.org": "PyPI",

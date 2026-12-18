@@ -84,7 +84,7 @@
     "position": 11,
     "filepath": "src/pages/slides/Infrastructure.tsx",
     "title": "Built on modern, serverless infrastructure",
-    "description": "Supabase-backed, edge functions, auto-scaling.",
+    "description": "Managed data layer, edge functions, auto-scaling.",
     "speakerNotes": ""
   },
   {
