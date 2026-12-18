@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Dimensions,
   FlatList,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -265,7 +266,7 @@ export function Sidebar({
                   Sign in to Engagera
                 </Text>
                 <Text style={[styles.guestBody, { color: colors.mutedForeground }]}>
-                  Sign in or create an account to start chatting and save your history.
+                  Sign in with your AfuChat account to start chatting and save your history.
                 </Text>
                 <Pressable
                   onPress={() => { onClose(); router.push('/account'); }}
@@ -278,12 +279,12 @@ export function Sidebar({
                 <Pressable
                   onPress={() => {
                     onClose();
-                    router.push({ pathname: '/account', params: { mode: 'signUp' } });
+                    Linking.openURL('https://afuchat.com/register');
                   }}
                   style={[styles.guestSecondaryBtn, { borderColor: colors.border }]}
                 >
                   <Text style={[styles.guestSecondaryBtnText, { color: colors.foreground }]}>
-                    Create account
+                    Create account on AfuChat
                   </Text>
                 </Pressable>
               </View>

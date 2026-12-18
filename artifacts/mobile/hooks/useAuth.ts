@@ -28,16 +28,17 @@ export function useAuth() {
     return engageraAuth.signInWithPassword({ email, password });
   };
 
-  const signUp = async (email: string, password: string) => {
-    return engageraAuth.signUp({ email, password });
+  const isEmailRegistered = async (email: string) => {
+    return engageraAuth.isEmailRegistered(email);
   };
 
   const signOut = async () => {
     return engageraAuth.signOut();
   };
 
+  const nameCandidate = user?.user_metadata?.full_name ?? user?.user_metadata?.name;
   const displayName: string | null =
-    user?.user_metadata?.full_name ?? user?.user_metadata?.name ?? user?.email?.split('@')[0] ?? null;
+    (typeof nameCandidate === 'string' ? nameCandidate : null) ?? user?.email?.split('@')[0] ?? null;
 
-  return { user, session, loading, displayName, signIn, signUp, signOut };
+  return { user, session, loading, displayName, signIn, isEmailRegistered, signOut };
 }

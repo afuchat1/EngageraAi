@@ -1,21 +1,21 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/hooks/useAuth';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 
+// Accounts are created on the AfuChat platform, never in this app.
+const REGISTER_URL = 'https://afuchat.com/register';
+
 export default function AccountSheet() {
   const colors = useColors();
-  const { user, displayName, signIn, signUp, signOut } = useAuth();
-  const params = useLocalSearchParams<{ mode?: string }>();
-  const [mode, setMode] = useState<'signIn' | 'signUp'>(
-    params.mode === 'signUp' ? 'signUp' : 'signIn',
-  );
+  const { user, displayName, signIn, isEmailRegistered, signOut } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [unregistered, setUnregistered] = useState(false);
   const [loading, setLoading] = useState(false);
 
   if (user) {
@@ -40,13 +40,20 @@ export default function AccountSheet() {
 
   const submit = async () => {
     setError(null);
+    setUnregistered(false);
     if (!email.trim() || !password) {
       setError('Enter your email and password.');
       return;
     }
     setLoading(true);
     try {
-      const { error: authError } = mode === 'signIn' ? await signIn(email.trim(), password) : await signUp(email.trim(), password);
+      const address = email.trim();
+      const { exists } = await isEmailRegistered(address);
+      if (exists === false) {
+        setUnregistered(true);
+        return;
+      }
+      const { error: authError } = await signIn(address, password);
       if (authError) {
         setError(authError.message);
       } else {
@@ -63,18 +70,17 @@ export default function AccountSheet() {
       contentContainerStyle={styles.content}
       bottomOffset={40}
     >
-      <Text style={[styles.title, { color: colors.foreground }]}>
-        {mode === 'signIn' ? 'Sign in' : 'Create account'}
-      </Text>
+      <Text style={[styles.title, { color: colors.foreground }]}>Sign in</Text>
       <Text style={[styles.body, { color: colors.mutedForeground }]}>
-        {mode === 'signIn'
-          ? 'Sign in to continue using Engagera and keep your conversation history.'
-          : 'Create an Engagera account to start chatting and save your history.'}
+        Sign in with your AfuChat account to continue using Engagera and keep your conversation history.
       </Text>
 
       <TextInput
         value={email}
-        onChangeText={setEmail}
+        onChangeText={(value) => {
+          setEmail(value);
+          setUnregistered(false);
+        }}
         placeholder="Email"
         placeholderTextColor={colors.mutedForeground}
         autoCapitalize="none"
@@ -92,6 +98,25 @@ export default function AccountSheet() {
 
       {error ? <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
 
+      {unregistered ? (
+        <View style={styles.notice}>
+          <Text style={[styles.noticeTitle, { color: colors.foreground }]}>
+            This email isn't registered yet
+          </Text>
+          <Text style={[styles.noticeBody, { color: colors.mutedForeground }]}>
+            Engagera accounts are created on AfuChat. Register there first, then sign in here.
+          </Text>
+          <Pressable
+            onPress={() => Linking.openURL(REGISTER_URL)}
+            style={[styles.primaryButton, { backgroundColor: colors.primary }]}
+          >
+            <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>
+              Register on AfuChat
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <Pressable
         onPress={submit}
         disabled={loading}
@@ -101,17 +126,15 @@ export default function AccountSheet() {
           <ActivityIndicator color={colors.primaryForeground} />
         ) : (
           <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>
-            {mode === 'signIn' ? 'Sign in' : 'Sign up'}
+            Sign in
           </Text>
         )}
       </Pressable>
 
-      <Pressable onPress={() => setMode(mode === 'signIn' ? 'signUp' : 'signIn')} style={styles.switchModeBtn}>
+      <Pressable onPress={() => Linking.openURL(REGISTER_URL)} style={styles.switchModeBtn}>
         <Text style={[styles.switchModeText, { color: colors.mutedForeground }]}>
-          {mode === 'signIn' ? "Don't have an account? " : 'Already have an account? '}
-          <Text style={{ color: colors.foreground, fontWeight: '600' }}>
-            {mode === 'signIn' ? 'Sign up' : 'Sign in'}
-          </Text>
+          No account yet?{' '}
+          <Text style={{ color: colors.foreground, fontWeight: '600' }}>Create one on AfuChat</Text>
         </Text>
       </Pressable>
 
@@ -133,6 +156,9 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_400Regular',
   },
   error: { fontSize: 12, fontFamily: 'Inter_500Medium' },
+  notice: { gap: 8 },
+  noticeTitle: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
+  noticeBody: { fontSize: 12, lineHeight: 18, fontFamily: 'Inter_400Regular' },
   primaryButton: {
     height: 52,
     borderRadius: 999,

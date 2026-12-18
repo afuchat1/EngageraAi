@@ -90,6 +90,27 @@ async function callAuth(env, path, options = {}) {
   });
 }
 
+// auth.users is not exposed through PostgREST, so the sign-in screen's
+// "is this email registered?" check reads the Admin API, paging until the
+// exact address appears.
+const ACCOUNT_LOOKUP_PAGE_SIZE = 1000;
+const ACCOUNT_LOOKUP_MAX_PAGES = 10;
+
+async function accountExists(env, email) {
+  for (let page = 1; page <= ACCOUNT_LOOKUP_MAX_PAGES; page++) {
+    const response = await fetch(
+      `${getSupabaseUrl(env)}/auth/v1/admin/users?page=${page}&per_page=${ACCOUNT_LOOKUP_PAGE_SIZE}`,
+      { headers: serviceHeaders(env) },
+    );
+    if (!response.ok) throw new Error(`account lookup failed with ${response.status}`);
+    const payload = await response.json().catch(() => null);
+    const users = Array.isArray(payload?.users) ? payload.users : [];
+    if (users.some((user) => String(user.email || "").trim().toLowerCase() === email)) return true;
+    if (users.length < ACCOUNT_LOOKUP_PAGE_SIZE) return false;
+  }
+  throw new Error("account lookup exceeded its page limit");
+}
+
 async function verifiedUser(request, env) {
   const token = bearerToken(request);
   if (!token) return { response: json(request, { error: "Authentication required" }, 401) };
@@ -172,22 +193,20 @@ export async function handleAuthRoute(request, env, pathname) {
   const body = bodyResult?.value ?? {};
   const token = bearerToken(request);
 
-  if (pathname === "/v1/auth/signup" && request.method === "POST") {
-    const email = typeof body.email === "string" ? body.email.trim() : "";
-    const password = typeof body.password === "string" ? body.password : "";
-    if (!email || password.length < 8) {
-      return json(request, { error: "A valid email and password of at least 8 characters are required" }, 400);
+  // Accounts are created on the AfuChat platform only. This route lets the
+  // sign-in screen tell an unregistered visitor to register there first; it
+  // never creates a user.
+  if (pathname === "/v1/auth/account-exists" && request.method === "POST") {
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return json(request, { error: "A valid email address is required" }, 400);
     }
-    const authBody = {
-      email,
-      password,
-      ...(body.data && typeof body.data === "object" ? { data: body.data } : {}),
-    };
-    const result = await callAuth(env, `signup?redirect_to=${encodeURIComponent(PRODUCT_ORIGIN)}`, {
-      method: "POST",
-      body: authBody,
-    });
-    return forwardAuthResult(request, result);
+    try {
+      return json(request, { exists: await accountExists(env, email) });
+    } catch (error) {
+      console.error("Engagera account lookup failed", String(error));
+      return json(request, { error: "Could not check that email right now. Please try again." }, 503);
+    }
   }
 
   if (pathname === "/v1/auth/login" && request.method === "POST") {

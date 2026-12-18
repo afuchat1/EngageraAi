@@ -28,8 +28,8 @@ export function useAuth() {
     return engageraAuth.signInWithPassword({ email, password });
   };
 
-  const signUp = async (email: string, password: string) => {
-    return engageraAuth.signUp({ email, password });
+  const isEmailRegistered = async (email: string) => {
+    return engageraAuth.isEmailRegistered(email);
   };
 
   const signOut = async () => {
@@ -59,7 +59,7 @@ export function useAuth() {
     avatarUrl,
     displayName,
     signIn,
-    signUp,
+    isEmailRegistered,
     signOut,
     resetPasswordForEmail,
     updatePassword,

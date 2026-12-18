@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
+import { Switch, Route, Redirect, Router as WouterRouter, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -12,7 +12,6 @@ import { AlertProvider } from "@/components/ui/alert-toast";
 
 import Landing from "./pages/landing";
 import SignIn from "./pages/sign-in";
-import SignUp from "./pages/sign-up";
 import ForgotPassword from "./pages/forgot-password";
 import ResetPassword from "./pages/reset-password";
 import Dashboard from "./pages/dashboard";
@@ -122,7 +121,8 @@ function Router() {
       <Route path="/" component={Landing} />
       <Route path="/docs" component={Docs} />
       <Route path="/sign-in" component={SignIn} />
-      <Route path="/sign-up" component={SignUp} />
+      {/* Accounts are created on AfuChat; the old sign-up URL lands on sign-in. */}
+      <Route path="/sign-up"><Redirect to="/sign-in" /></Route>
       <Route path="/forgot-password" component={ForgotPassword} />
       <Route path="/reset-password" component={ResetPassword} />
       <Route path="/dashboard"><ProtectedRoute component={Dashboard} /></Route>

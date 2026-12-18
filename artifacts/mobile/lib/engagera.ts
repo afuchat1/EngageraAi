@@ -209,17 +209,16 @@ export const engageraAuth = {
     }
   },
 
-  async signUp(credentials: { email: string; password: string }) {
+  /** Whether the address already belongs to an account. null means it could not be checked. */
+  async isEmailRegistered(email: string): Promise<{ exists: boolean | null; error: Error | null }> {
     try {
-      const raw = await request<Record<string, unknown>>('/auth/signup', {
+      const result = await request<{ exists?: boolean }>('/auth/account-exists', {
         method: 'POST',
-        body: JSON.stringify(credentials),
+        body: JSON.stringify({ email }),
       });
-      const session = normalizeSession(raw);
-      if (session) await storeSession(session, 'SIGNED_IN');
-      return { data: { user: (raw.user as EngageraUser) ?? session?.user ?? null, session }, error: null };
+      return { exists: result?.exists === true, error: null };
     } catch (error) {
-      return { data: { user: null, session: null }, error: error as Error };
+      return { exists: null, error: error as Error };
     }
   },
 

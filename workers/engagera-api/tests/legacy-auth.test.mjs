@@ -95,6 +95,83 @@ test("the bearer scheme is matched case-insensitively", async () => {
   assert.equal(events.map((event) => event.content ?? "").join("").trim(), "Streamed reply");
 });
 
+function accountExistsRequest(email) {
+  return new Request("https://api.afuchat.com/v1/ai/auth/account-exists", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+}
+
+test("the sign-in check reports an email that has an account", async () => {
+  const lookups = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    lookups.push(url);
+    if (url.pathname === "/auth/v1/admin/users") {
+      return jsonResponse({ users: [{ id: "user-1", email: "Member@Example.com" }] });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  };
+
+  const response = await worker.fetch(accountExistsRequest("member@example.com"), env);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.exists, true);
+  assert.equal(lookups.length, 1);
+  assert.equal(lookups[0].searchParams.get("page"), "1");
+});
+
+test("the sign-in check reports an email with no account", async () => {
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/auth/v1/admin/users") {
+      return jsonResponse({ users: [{ id: "user-1", email: "someone@example.com" }] });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  };
+
+  const response = await worker.fetch(accountExistsRequest("newcomer@example.com"), env);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.exists, false);
+});
+
+test("the sign-in check rejects a malformed email without asking auth", async () => {
+  let called = false;
+  globalThis.fetch = async () => {
+    called = true;
+    throw new Error("no request expected");
+  };
+
+  const response = await worker.fetch(accountExistsRequest("not-an-email"), env);
+
+  assert.equal(response.status, 400);
+  assert.equal(called, false);
+});
+
+test("the API can no longer create an account", async () => {
+  let called = false;
+  globalThis.fetch = async () => {
+    called = true;
+    throw new Error("no request expected");
+  };
+
+  const response = await worker.fetch(
+    new Request("https://api.afuchat.com/v1/ai/auth/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "newcomer@example.com", password: "password123" }),
+    }),
+    env,
+  );
+
+  assert.equal(response.status, 404);
+  assert.equal(called, false, "no user is created through the API");
+});
+
 test("an auth-service outage is not reported as an expired session", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
