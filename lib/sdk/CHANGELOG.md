@@ -3,6 +3,17 @@
 All notable changes to `@afuchat1/engagera` are documented here.
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] — 2026-12-18
+
+### Changed
+
+- Error responses map to the documented Engagera codes only. A code the API no
+  longer issues falls back to the class for its HTTP status, so a 429 always
+  surfaces as `EngageraRateLimitError`.
+- The exported `EngageraServerErrorCode` union lists only codes the API issues
+  today. No runtime behaviour changed for current responses.
+- Documentation and code comments describe the public API only.
+
 ## [0.3.0] — 2026-12-18
 
 ### Added
@@ -22,7 +33,7 @@ This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The default endpoint is the unified `https://api.afuchat.com/v1/ai`.
   `baseUrl` still overrides it, and AI routes resolve to `${baseUrl}/ai` unless
   `aiBaseUrl` is set.
-- `client.agents` exposes the platform's built-in agents only: `list()`,
+- `client.agents` exposes Engagera's built-in agents only: `list()`,
   `get()` and `run()`. Unknown agent IDs throw `EngageraNotFoundError`.
 - `client.memory` normalises the API's snake_case records, and applies type
   filtering and keyword search on the client. Memory routes stay scoped to

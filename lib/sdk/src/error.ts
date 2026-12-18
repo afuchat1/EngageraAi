@@ -18,11 +18,7 @@ export type EngageraServerErrorCode =
   | "model_unavailable"
   | "image_too_large"
   | "invalid_image_response"
-  | "image_generation_failed"
-  // Legacy codes kept for older deployments that still return them.
-  | "free_provider_limit"
-  | "free_provider_unavailable"
-  | "free_model_unavailable";
+  | "image_generation_failed";
 
 /** Codes derived from the HTTP status when the API sends no `code`. */
 export type EngageraHttpErrorCode =
@@ -156,9 +152,6 @@ const PROVIDER_CODES = new Set<string>([
   "image_too_large",
   "invalid_image_response",
   "image_generation_failed",
-  // Legacy codes from older deployments.
-  "free_provider_unavailable",
-  "free_model_unavailable",
 ]);
 
 /**
@@ -183,7 +176,7 @@ export function errorFromResponse(
   if (code === "invalid_api_key" || code === "invalid_session") {
     return new EngageraAuthError(message, code);
   }
-  if (code === "rate_limit_exceeded" || code === "capacity_exceeded" || code === "free_provider_limit") {
+  if (code === "rate_limit_exceeded" || code === "capacity_exceeded" || status === 429) {
     return new EngageraRateLimitError(message, { ...options, retryAfter });
   }
   if (code === "auth_unavailable" || PROVIDER_CODES.has(code) || status >= 500) {

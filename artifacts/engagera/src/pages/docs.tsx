@@ -227,6 +227,7 @@ export default function Docs() {
     { href: "#usage-endpoint", label: "Usage" },
     { href: "#errors", label: "Errors" },
     { href: "#sdks", label: "SDK (@afuchat1/engagera)" },
+    { href: "#release-notes", label: "Release Notes" },
   ];
 
   return (
@@ -280,6 +281,7 @@ export default function Docs() {
               <TocLink href="#sdk-install" sub>Installation</TocLink>
               <TocLink href="#sdk-afubot" sub>AfuBot</TocLink>
               <TocLink href="#sdk-chat" sub>Chat</TocLink>
+              <TocLink href="#release-notes">Release Notes</TocLink>
             </nav>
             </ActiveSectionCtx.Provider>
           </aside>
@@ -841,7 +843,7 @@ while (true) {
                 <div className="flex items-center gap-3 mb-4">
                   <span className="text-xs font-mono text-white/30 border border-white/10 rounded px-2 py-0.5">npm</span>
                   <code className="text-sm font-mono text-white/70">@afuchat1/engagera</code>
-                  <span className="text-xs text-white/30 border border-white/10 rounded px-1.5 py-0.5">v0.3.0</span>
+                  <span className="text-xs text-white/30 border border-white/10 rounded px-1.5 py-0.5">v0.3.1</span>
                 </div>
                 <p className="text-white/60 text-sm leading-relaxed mb-4">
                   The official TypeScript SDK. Zero dependencies — uses native <code className="font-mono text-xs bg-white/10 px-1 py-0.5 rounded">fetch</code>. Works in Node.js 18+, browsers, Cloudflare Workers, Deno, and Bun.
@@ -980,6 +982,57 @@ try {
                     <Param name="timeout" type="number">Request timeout in milliseconds. Defaults to <code className="font-mono text-[11px]">120000</code> (2 min).</Param>
                   </div>
                 </div>
+              </div>
+            </Section>
+
+            {/* Release notes */}
+            <Section id="release-notes" title="Release Notes" icon={BookOpen}>
+              <p className="text-white/60 text-sm leading-relaxed mb-5">
+                What changed in each release of <code className="font-mono text-xs bg-white/10 px-1 py-0.5 rounded">@afuchat1/engagera</code>. The full history ships with the package as its changelog.
+              </p>
+              <div className="space-y-4">
+                {[
+                  {
+                    version: "0.3.1",
+                    date: "18 December 2026",
+                    latest: true,
+                    items: [
+                      "Error responses map to the documented Engagera codes only. A code the API no longer issues falls back to the class for its HTTP status, so a 429 always surfaces as EngageraRateLimitError.",
+                      "Documentation and code comments describe the public API only.",
+                    ],
+                  },
+                  {
+                    version: "0.3.0",
+                    date: "18 December 2026",
+                    latest: false,
+                    items: [
+                      "Typed error hierarchy: EngageraAuthError, EngageraRateLimitError, EngageraValidationError, EngageraNotFoundError, EngageraProviderError and EngageraStreamError, each carrying status, code, requestId and details.",
+                      "New aiBaseUrl option, so AI routes can target a different host than the data API.",
+                      "client.agents exposes Engagera's built-in agents through list(), get() and run().",
+                      "client.memory normalises records and supports type filtering and keyword search on the client.",
+                      "A real CommonJS build in dist/cjs, so require(\"@afuchat1/engagera\") works.",
+                      "Removed client.workflows and custom-agent CRUD.",
+                    ],
+                  },
+                ].map(release => (
+                  <div key={release.version} className="border border-white/10 rounded-xl overflow-hidden">
+                    <div className="flex items-center gap-3 px-4 py-3 bg-white/[0.03] border-b border-white/10">
+                      <code className="text-sm font-mono text-white/80">v{release.version}</code>
+                      {release.latest && (
+                        <span className="text-[9px] uppercase tracking-wider border border-white/15 rounded px-1.5 py-0.5 text-white/40">latest</span>
+                      )}
+                      <span className="text-xs text-white/30 ml-auto">{release.date}</span>
+                    </div>
+                    <ul className="divide-y divide-white/[0.06]">
+                      {release.items.map((item, i) => (
+                        <li key={i} className="flex gap-3 px-4 py-3 text-sm text-white/55 leading-relaxed">
+                          <span className="text-white/20 shrink-0">•</span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </div>
             </Section>
 

@@ -120,7 +120,7 @@ export class Chat {
           yield { type: "status", message: event.data.message ?? "Working…" };
           break;
         }
-        // The edge function emits "token" events for text chunks
+        // The API emits "token" events for text chunks
         case "token":
         case "text": {
           const chunk = (event.data.text ?? event.data.content ?? "") as string;

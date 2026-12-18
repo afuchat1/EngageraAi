@@ -103,9 +103,7 @@ export class HttpClient {
         }
       }
       const requestId =
-        response.headers.get("x-request-id") ??
-        response.headers.get("cf-ray") ??
-        undefined;
+        response.headers.get("x-request-id") ?? undefined;
       throw errorFromResponse(
         response.status,
         parsed,

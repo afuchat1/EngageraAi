@@ -10,7 +10,7 @@ import { Memory_ as MemoryResource } from "./resources/memory.js";
 import type { EngageraClientOptions } from "./types.js";
 
 /**
- * The Engagera AI Platform client. Create one instance per application.
+ * The Engagera client. Create one instance per application.
  *
  * @example
  * ```ts

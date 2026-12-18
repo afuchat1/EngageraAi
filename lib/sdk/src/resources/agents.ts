@@ -69,7 +69,7 @@ export interface AgentListResponse {
   total: number;
 }
 
-// ── Built-in Engagera agents (read-only, provided by the platform) ────────────
+// ── Built-in Engagera agents (read-only, provided by Engagera) ────────────────
 
 export const BUILTIN_AGENTS: Record<string, Pick<Agent, "id" | "name" | "description" | "category">> = {
   assistant: { id: "assistant", name: "Engagera Assistant", description: "General-purpose AI conversation across all topics", category: "assistant" },

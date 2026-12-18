@@ -173,8 +173,7 @@ await ask("And the one before that?");  // context maintained
 
 Use `engagera-reason` for deep analysis, planning, trade-off evaluation, and
 careful multi-step problem solving. Reasoning runs privately on the server and
-only the final answer is returned. Internal notes, routing, and providers are
-never exposed.
+only the final answer is returned.
 
 ```ts
 const reply = await client.chat.create({
@@ -280,7 +279,7 @@ try {
   if (err instanceof EngageraRateLimitError)  console.error("Retry after", err.retryAfter);
   if (err instanceof EngageraValidationError) console.error("Bad request:", err.message);
   if (err instanceof EngageraNotFoundError)   console.error("Not found:", err.message);
-  if (err instanceof EngageraProviderError)   console.error("Free providers unavailable:", err.code);
+  if (err instanceof EngageraProviderError)   console.error("Engagera temporarily unavailable:", err.code);
   if (err instanceof EngageraStreamError)     console.error("Stream broke:", err.message);
   if (err instanceof EngageraError)           console.error(err.status, err.code, err.message);
 }
@@ -292,7 +291,7 @@ Codes returned by the API:
 |---|---|---|
 | `invalid_api_key` | `EngageraAuthError` | The API key is unknown or revoked |
 | `invalid_session` | `EngageraAuthError` | The session token expired or is invalid |
-| `auth_unavailable` | `EngageraProviderError` | The auth service is briefly down — retry |
+| `auth_unavailable` | `EngageraProviderError` | Sign-in is briefly unavailable — retry |
 | `rate_limit_exceeded` | `EngageraRateLimitError` | Too many requests |
 | `capacity_exceeded` | `EngageraRateLimitError` | Engagera is at capacity — retry after `Retry-After` |
 | `service_unavailable` | `EngageraProviderError` | Engagera is briefly unavailable — retry later |
@@ -300,10 +299,6 @@ Codes returned by the API:
 | `image_too_large` | `EngageraProviderError` | Generated image exceeded the size limit |
 | `invalid_image_response` | `EngageraProviderError` | Image generation could not be completed |
 | `image_generation_failed` | `EngageraProviderError` | Image generation failed |
-
-Older deployments may still send `free_provider_limit`,
-`free_provider_unavailable` or `free_model_unavailable`; the SDK maps them to
-the same classes.
 
 When the API sends no code, the SDK derives one from the status:
 `invalid_request` (400), `unauthorized` (401), `forbidden` (403),
