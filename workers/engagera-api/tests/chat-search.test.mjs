@@ -283,3 +283,65 @@ test("when the engines return nothing, the product's own site grounds the answer
   const systemPrompt = chatBodies[0].messages[0].content;
   assert.ok(systemPrompt.includes(SITE_SENTENCE), "the site's own words reach the model");
 });
+
+test("a search hit whose page cannot be read is never exposed as a source", async () => {
+  const chatBodies = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.startsWith("https://www.bing.com/search")) {
+      // The engine lists a page, but the page itself cannot be read.
+      return new Response(`
+        <ol id="b_results">
+          <li class="b_algo"><h2><a href="https://news.example/unreadable">Digital ID rollout</a></h2>
+            <p>A snippet the page never confirmed.</p></li>
+        </ol>
+      `, { status: 200, headers: { "Content-Type": "text/html" } });
+    }
+    if (url.startsWith("https://news.example/")) {
+      return new Response("blocked", { status: 503 });
+    }
+    if (url.includes("en.wikipedia.org")) {
+      return new Response(JSON.stringify({ query: { search: [] } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.includes("openrouter.ai")) {
+      chatBodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({
+        choices: [{ message: { role: "assistant", content: "I could not check the web just now." } }],
+        usage: { prompt_tokens: 20, completion_tokens: 10 },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.includes("/rest/v1/")) {
+      return new Response(JSON.stringify([{ id: 14 }]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  const response = await worker.fetch(new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Guest-Session-Id": "6f1d2c3b-4a59-4e8d-9c7b-1a2b3c4d5e6f",
+    },
+    body: JSON.stringify({
+      messages: [{ role: "user", content: "Please search the web for the digital ID rollout start date." }],
+      model: "engagera-lite",
+      stream: false,
+    }),
+  }), env);
+
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.searchInfo, undefined, "an unread listing is not published as a source");
+  assert.equal(payload.crawledSources, undefined);
+
+  const systemPrompt = chatBodies[0].messages[0].content;
+  assert.equal(systemPrompt.includes("https://news.example/unreadable"), false);
+  assert.equal(systemPrompt.includes("A snippet the page never confirmed."), false);
+  assert.match(systemPrompt, /No live results came back/);
+});

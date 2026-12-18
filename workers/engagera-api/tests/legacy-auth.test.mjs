@@ -135,31 +135,78 @@ test("a rejected token is still reported as an invalid session", async () => {
   assert.equal(body.error, "Invalid or expired session");
 });
 
-test("an API key can read the data routes owned by its user", async () => {
-  const memoryQueries = [];
+test("an API key never reaches the platform frontend's own data", async () => {
+  let platformDataRequested = false;
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
     if (url.pathname === "/rest/v1/engagera_api_keys") {
       return jsonResponse([{ id: 12, user_id: "owner-1", is_active: true }]);
     }
-    if (url.pathname === "/rest/v1/engagera_memories") {
-      memoryQueries.push(url);
-      return jsonResponse([{ id: 3, content: "Prefers TypeScript", importance: 8 }]);
+    if (url.pathname.startsWith("/rest/v1/")) {
+      platformDataRequested = true;
+      return jsonResponse([]);
     }
     throw new Error(`unexpected request: ${url}`);
   };
 
-  const response = await worker.fetch(
-    new Request("https://api.afuchat.com/v1/ai/memory", {
-      headers: { "X-Engagera-API-Key": API_KEY },
-    }),
-    env,
-  );
-  const body = await response.json();
+  for (const path of ["memory", "documents", "conversations", "account/settings", "dashboard/stats"]) {
+    const response = await worker.fetch(
+      new Request(`https://api.afuchat.com/v1/ai/${path}`, {
+        headers: { "X-Engagera-API-Key": API_KEY },
+      }),
+      env,
+    );
+    const body = await response.json();
+    assert.equal(response.status, 403, `${path} is available to platform sessions only`);
+    assert.equal(body.code, "platform_session_required");
+  }
+  assert.equal(platformDataRequested, false, "no platform table is queried for an API key");
+});
+
+test("API-key chat is stateless and never recorded as a platform chat", async () => {
+  const dbCalls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    dbCalls.push(`${init.method || "GET"} ${url.pathname}${url.search}`);
+    if (url.pathname === "/rest/v1/engagera_api_keys") {
+      return jsonResponse([{ id: 12, user_id: "owner-1", is_active: true }]);
+    }
+    if (url.pathname === "/rest/v1/engagera_usage_records") return jsonResponse([]);
+    if (url.pathname === "/rest/v1/rpc/engagera_increment_api_key_usage") return jsonResponse({});
+    if (url.hostname === "openrouter.ai") {
+      return jsonResponse({
+        choices: [{ message: { role: "assistant", content: "Hello from Engagera." } }],
+        usage: { prompt_tokens: 8, completion_tokens: 5 },
+      });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  };
+
+  const response = await worker.fetch(chatRequest(
+    { "X-Engagera-API-Key": API_KEY },
+    {
+      messages: [{ role: "user", content: "What is my name and what do you remember about me?" }],
+      model: "engagera-pro",
+      stream: false,
+    },
+  ), env);
 
   assert.equal(response.status, 200);
-  assert.equal(body.memories[0].content, "Prefers TypeScript");
-  assert.equal(memoryQueries[0].searchParams.get("user_id"), "eq.owner-1");
+  const payload = await response.json();
+  assert.equal(payload.conversationId, undefined, "no platform conversation is created");
+  for (const table of [
+    "engagera_conversations",
+    "engagera_messages",
+    "engagera_memories",
+    "engagera_user_settings",
+    "engagera_search_chunks",
+  ]) {
+    assert.equal(dbCalls.some((call) => call.includes(table)), false, `${table} is never touched`);
+  }
+  assert.ok(
+    dbCalls.some((call) => call.includes("engagera_usage_records")),
+    "the request is still counted for API usage",
+  );
 });
 
 test("the tools text route streams when the caller asks with Accept", async () => {

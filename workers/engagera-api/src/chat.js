@@ -398,13 +398,17 @@ async function loadSearchContext(query) {
     const contents = await fetchPageContents(sources.slice(0, 3), { limit: 3, maxChars: 1_800 })
       .catch(() => []);
     const contentByUrl = new Map(contents.map((item) => [item.url, item.content]));
+    // Only pages this request actually fetched and read are exposed as
+    // sources. An engine hit whose page could not be read is an unverified
+    // listing, and publishing it would present a guessed or merely related
+    // page as if the answer had been grounded in it.
     const mapped = sources.map((source) => ({
       title: String(source.title || "Source").slice(0, 200),
       url: String(source.url || "").slice(0, 1_000),
       snippet: String(source.description || "").slice(0, 500),
       content: contentByUrl.get(source.url) ?? String(source.content || ""),
       ...(source.thumbnail ? { image: source.thumbnail } : {}),
-    })).filter((source) => source.url);
+    })).filter((source) => source.url && source.content.trim().length > 0);
     if (reference && !mapped.some((source) => source.url === reference.url)) {
       mapped.unshift({
         title: String(reference.title).slice(0, 200),

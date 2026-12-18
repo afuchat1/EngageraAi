@@ -354,13 +354,26 @@ function validGuestId(value) {
   return typeof value === "string" && value.length >= 10 && value.length <= 128 && /^[a-zA-Z0-9_-]+$/.test(value);
 }
 
-async function authForData(request, env, { allowGuest = false } = {}) {
-  // An API key is issued to a user, so it can act on that user's own data
-  // (memory, documents, conversations, keys) exactly like a session.
+// Data an API key may reach: its own usage accounting and the keys it manages.
+// Every other data route is platform frontend data (chat history, memories,
+// documents, settings, dashboard) and stays session-only.
+const API_KEY_DATA_ROUTES = new Set(["usage", "developer"]);
+
+async function authForData(request, env, { allowGuest = false, allowApiKey = false } = {}) {
+  // An API key is a developer credential for the API, not a platform session:
+  // it never sees or writes the platform frontend's own data.
   if (request.headers.get("X-Engagera-API-Key")?.trim()) {
     const auth = await authenticateChatRequest(request, env);
     if (auth.response) return { response: auth.response };
     if (auth.principal?.type === "api_key") {
+      if (!allowApiKey) {
+        return {
+          response: json(request, {
+            error: "This endpoint is available to signed-in platform accounts only.",
+            code: "platform_session_required",
+          }, 403),
+        };
+      }
       return { user: { id: auth.principal.userId }, apiKeyId: auth.principal.apiKeyId };
     }
   }
@@ -846,7 +859,10 @@ export async function handleDataRoute(request, env, pathname, url) {
   const route = parts[1] || "";
   let auth;
   try {
-    auth = await authForData(request, env, { allowGuest: route === "conversations" });
+    auth = await authForData(request, env, {
+      allowGuest: route === "conversations",
+      allowApiKey: API_KEY_DATA_ROUTES.has(route),
+    });
   } catch (error) {
     console.error("Engagera authentication check failed", String(error));
     return json(request, { error: "Authentication service is unavailable" }, 503);
