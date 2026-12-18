@@ -841,7 +841,7 @@ while (true) {
                 <div className="flex items-center gap-3 mb-4">
                   <span className="text-xs font-mono text-white/30 border border-white/10 rounded px-2 py-0.5">npm</span>
                   <code className="text-sm font-mono text-white/70">@afuchat1/engagera</code>
-                  <span className="text-xs text-white/30 border border-white/10 rounded px-1.5 py-0.5">v0.1.0</span>
+                  <span className="text-xs text-white/30 border border-white/10 rounded px-1.5 py-0.5">v0.3.0</span>
                 </div>
                 <p className="text-white/60 text-sm leading-relaxed mb-4">
                   The official TypeScript SDK. Zero dependencies — uses native <code className="font-mono text-xs bg-white/10 px-1 py-0.5 rounded">fetch</code>. Works in Node.js 18+, browsers, Cloudflare Workers, Deno, and Bun.

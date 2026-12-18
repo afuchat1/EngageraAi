@@ -3,7 +3,7 @@
   "version": "0.3.0",
   "description": "The official Engagera AI SDK — build AI-powered chat and search engines with AfuBot",
   "type": "module",
-  "main": "./dist/index.cjs",
+  "main": "./dist/cjs/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -13,20 +13,26 @@
         "default": "./dist/index.js"
       },
       "require": {
-        "types": "./dist/index.d.cts",
-        "default": "./dist/index.cjs"
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
       }
-    }
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
   },
   "scripts": {
-    "build": "tsc --project tsconfig.build.json && node scripts/build-cjs.mjs",
+    "build": "tsc --project tsconfig.build.json && tsc --project tsconfig.cjs.json && node scripts/build-cjs.mjs",
     "dev": "tsc --watch --project tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "pnpm run build"
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "publishConfig": {
     "access": "public",
@@ -39,6 +45,8 @@
     "crawler",
     "spider",
     "ai",
+    "agents",
+    "memory",
     "streaming",
     "sdk"
   ],
@@ -46,6 +54,10 @@
   "homepage": "https://engagera.afuchat.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/afuchat1/EngageraAi"
+    "url": "git+https://github.com/afuchat1/EngageraAi.git",
+    "directory": "lib/sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/afuchat1/EngageraAi/issues"
   }
 }

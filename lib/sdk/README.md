@@ -5,12 +5,14 @@ The official TypeScript SDK for [Engagera](https://engagera.afuchat.com). Chat a
 [![npm version](https://img.shields.io/npm/v/@afuchat1/engagera)](https://www.npmjs.com/package/@afuchat1/engagera)
 [![license](https://img.shields.io/npm/l/@afuchat1/engagera)](LICENSE)
 
-Two building blocks:
+Four building blocks:
 
 | | What it does | Streaming? |
 |---|---|---|
 | **`client.afubot`** | Crawls the live web — spiders pages, extracts titles, images & snippets, returns cited sources | ✗ Synchronous |
 | **`client.chat`** | AI completions; web crawling is opt-in with `useAfuBot` | ✓ Token-by-token SSE |
+| **`client.agents`** | Runs Engagera's built-in specialist agents | ✗ Synchronous |
+| **`client.memory`** | Reads and writes account memories (signed-in accounts) | ✗ Synchronous |
 
 ---
 
@@ -32,7 +34,7 @@ import Engagera from "@afuchat1/engagera";
 const client = new Engagera({ apiKey: "eng_..." });
 ```
 
-Get your API key from the [Engagera dashboard](https://engagera.com/dashboard).
+Get your API key from the [Engagera dashboard](https://engagera.afuchat.com/dashboard).
 
 ---
 
@@ -134,6 +136,9 @@ for await (const event of client.chat.stream({
     case "sources":
       console.log(event.sources);        // AfuBot finished crawling
       break;
+    case "status":
+      console.log(event.message);        // progress note
+      break;
     case "done":
       console.log("\n✓", event.usage);
       break;
@@ -178,6 +183,60 @@ const reply = await client.chat.create({
     { role: "user", content: "Compare these architectures and recommend one." },
   ],
 });
+```
+
+---
+
+## Agents — built-in specialists
+
+`client.agents` runs Engagera's built-in agents. Each one carries its own
+instructions, and the `research` agent crawls the live web for cited sources.
+This API version exposes the built-in set only: `list()`, `get()` and `run()`.
+An unknown agent ID throws `EngageraNotFoundError`.
+
+```ts
+const { agents } = await client.agents.list();
+agents.forEach(agent => console.log(agent.id, agent.name));
+
+const result = await client.agents.run({
+  agentId: "research",
+  messages: [{ role: "user", content: "Summarize the latest AI breakthroughs" }],
+});
+
+console.log(result.content);
+console.log(result.sources);   // present when the agent crawled the web
+```
+
+| `agentId` | What it is for |
+|---|---|
+| `assistant` | General-purpose conversation |
+| `research` | Deep web research with cited sources |
+| `planner` | Goals into structured, actionable plans |
+| `coding` | Writing, debugging and reviewing code |
+| `writing` | Articles, emails, reports and marketing copy |
+| `data` | Dataset analysis and insights |
+| `document` | Reading, summarizing and extracting documents |
+| `automation` | Workflows, service connections and events |
+| `memory` | Managing persistent knowledge and preferences |
+
+`BUILTIN_AGENTS` is exported when you need the catalogue without a request.
+
+---
+
+## Memory — account facts
+
+Memories belong to a signed-in Engagera account, not to an API key. Requests
+that authenticate with an API key only receive `403 platform_session_required`
+from the memory routes, so use them from a signed-in context.
+
+```ts
+await client.memory.add({ content: "Prefers TypeScript", importance: 8 });
+
+const { memories } = await client.memory.list();
+const matches = await client.memory.search({ query: "typescript", limit: 10 });
+
+await client.memory.delete(memories[0].id);
+await client.memory.clear("user");   // clear() removes every memory
 ```
 
 ---
@@ -260,6 +319,7 @@ When the API sends no code, the SDK derives one from the status:
 const client = new Engagera({
   apiKey:       "eng_...",         // required
   baseUrl:      "https://...",     // optional — for self-hosted deployments
+  aiBaseUrl:    "https://...",     // optional — AI routes only (defaults to baseUrl + /ai)
   defaultModel: "engagera-pro",    // optional — used when no model is specified
   timeout:      60_000,            // optional — ms (default: 120 000 / 2 min)
 });
@@ -309,6 +369,10 @@ const client = new Engagera({
 ```
 
 ---
+
+## Changelog
+
+Release notes live in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
