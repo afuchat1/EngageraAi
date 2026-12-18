@@ -596,7 +596,7 @@ export default function Landing() {
                     <div
                       className={`min-w-0 break-words ${
                         msg.role === "user"
-                          ? "max-w-[85%] bg-white text-black px-4 py-2.5 rounded-[22px] rounded-br-md text-[0.9rem] leading-relaxed"
+                          ? "max-w-[85%] text-right text-white text-[0.9rem] font-medium leading-relaxed"
                           : "flex-1 text-white"
                       }`}
                     >
