@@ -156,3 +156,130 @@ test("web search grounds the prompt in real page contents", async () => {
   assert.ok(systemPrompt.includes("https://en.wikipedia.org/wiki/Digital_ID"), "reference URL is cited");
   assert.deepEqual(chatBodies[0].reasoning, { enabled: false }, "reasoning is off for a faster first token");
 });
+
+test("a question about a named product gets a live lookup and the real date", async () => {
+  const chatBodies = [];
+  let searched = false;
+  const PRODUCT_SENTENCE = "AfuChat is a social platform for messaging, communities and AI chat.";
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.startsWith("https://www.bing.com/search?")) {
+      searched = true;
+      return new Response(`
+        <ol id="b_results">
+          <li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&&p=abc&u=a1aHR0cHM6Ly9hZnVjaGF0LmNvbS9hYm91dA">AfuChat social platform</a></h2>
+            <p>A short snippet about AfuChat.</p></li>
+        </ol>
+      `, { status: 200, headers: { "Content-Type": "text/html" } });
+    }
+    if (url === "https://afuchat.com/about") {
+      return new Response(`<html><body><article><p>${PRODUCT_SENTENCE}</p>
+        <p>${"Communities, posts, stories and calls in one place. ".repeat(6)}</p></article></body></html>`, {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    }
+    if (url.includes("en.wikipedia.org")) {
+      return new Response(JSON.stringify({ query: { search: [] } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.includes("openrouter.ai")) {
+      chatBodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({
+        choices: [{ message: { role: "assistant", content: PRODUCT_SENTENCE } }],
+        usage: { prompt_tokens: 20, completion_tokens: 10 },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.includes("/rest/v1/")) {
+      return new Response(JSON.stringify([{ id: 9 }]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  };
+
+  const response = await worker.fetch(new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Guest-Session-Id": "6f1d2c3b-4a59-4e8d-9c7b-1a2b3c4d5e6f",
+    },
+    body: JSON.stringify({
+      messages: [{ role: "user", content: "What is AfuChat? Tell me about the company and its products." }],
+      model: "engagera-auto",
+      stream: false,
+    }),
+  }), env);
+
+  assert.equal(response.status, 200);
+  assert.equal(searched, true, "a named product is looked up without a current-information keyword");
+  const payload = await response.json();
+  assert.equal(payload.searchInfo?.sources?.[0]?.url, "https://afuchat.com/about");
+
+  const systemPrompt = chatBodies[0].messages[0].content;
+  assert.match(systemPrompt, /Today is .*\d{4}/, "the model is told the real date");
+  assert.ok(systemPrompt.includes(PRODUCT_SENTENCE), "the live page text reaches the model");
+});
+
+test("when the engines return nothing, the product's own site grounds the answer", async () => {
+  const chatBodies = [];
+  const SITE_SENTENCE = "AfuChat brings messaging, social sharing, groups and voice calls together.";
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.startsWith("https://www.bing.com/search") || url.startsWith("https://html.duckduckgo.com/html/")) {
+      // What a degraded engine answers with: pages unrelated to the question.
+      return new Response("<html><body><p>Best fitness trackers of 2026.</p></body></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    }
+    if (url.startsWith("https://afuchat.com") || url.startsWith("https://www.afuchat.com")) {
+      return new Response(`<html><head><title>AfuChat — Connect, share, and chat</title></head><body><article>
+        <p>${SITE_SENTENCE}</p>
+        <p>${"AfuChat is a social platform for communities, posts, stories and video. ".repeat(5)}</p>
+        </article></body></html>`, { status: 200, headers: { "Content-Type": "text/html" } });
+    }
+    if (url.includes("en.wikipedia.org")) {
+      return new Response(JSON.stringify({ query: { search: [] } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.includes("openrouter.ai")) {
+      chatBodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({
+        choices: [{ message: { role: "assistant", content: SITE_SENTENCE } }],
+        usage: { prompt_tokens: 20, completion_tokens: 10 },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.includes("/rest/v1/")) {
+      return new Response(JSON.stringify([{ id: 11 }]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  };
+
+  const response = await worker.fetch(new Request("https://api.afuchat.com/v1/ai/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Guest-Session-Id": "6f1d2c3b-4a59-4e8d-9c7b-1a2b3c4d5e6f",
+    },
+    body: JSON.stringify({
+      messages: [{ role: "user", content: "What is AfuChat? Tell me about the company and its products." }],
+      model: "engagera-auto",
+      stream: false,
+    }),
+  }), env);
+
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.searchInfo?.sources?.[0]?.url, "https://afuchat.com");
+  const systemPrompt = chatBodies[0].messages[0].content;
+  assert.ok(systemPrompt.includes(SITE_SENTENCE), "the site's own words reach the model");
+});

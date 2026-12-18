@@ -25,6 +25,43 @@ function stripTags(value) {
   );
 }
 
+// Words that carry no subject, so they never decide whether a result is about
+// what the caller asked for.
+const QUERY_STOPWORDS = new Set([
+  "the", "and", "for", "are", "was", "were", "what", "who", "whom", "whose",
+  "which", "when", "where", "why", "how", "does", "did", "can", "could",
+  "would", "should", "please", "tell", "about", "with", "from", "that", "this",
+  "these", "those", "you", "your", "its", "their", "have", "has", "had", "into",
+  "out", "not", "but", "all", "any", "more", "most", "some", "than", "then",
+]);
+
+function queryTokens(query) {
+  return [...new Set(String(query || "").toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])]
+    .filter((token) => !QUERY_STOPWORDS.has(token));
+}
+
+/**
+ * Engines answer an obscure query with an unrelated page when they have
+ * nothing relevant (a lookup for a small product once returned stock-market
+ * threads). A wrong result is worse than none — it grounds the answer in the
+ * wrong facts — so only results that mention the query's own subject survive,
+ * and the best matches lead.
+ */
+function keepRelevant(items, query) {
+  const tokens = queryTokens(query);
+  if (!tokens.length) return items;
+  const subject = tokens[0];
+  return items
+    .map((item) => {
+      const haystack = `${item.title ?? ""} ${item.description ?? ""} ${item.url ?? ""}`.toLowerCase();
+      const score = tokens.filter((token) => haystack.includes(token)).length;
+      return { item, score, subject: haystack.includes(subject) };
+    })
+    .filter((entry) => entry.subject || entry.score >= 2)
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.item);
+}
+
 function hostOf(value) {
   try {
     return new URL(value).hostname;
@@ -124,7 +161,7 @@ function resolveSearchHref(href) {
   }
 }
 
-async function fetchBingResults(query, limit, timeoutMs) {
+async function fetchBingRssResults(query, limit, timeoutMs) {
   const xml = await fetchText(
     `https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}`,
     { Accept: "application/rss+xml, application/xml, text/xml, */*" },
@@ -141,13 +178,51 @@ async function fetchBingResults(query, limit, timeoutMs) {
   }));
 }
 
-async function fetchWebResults(query, limit = 12, { timeoutMs = FETCH_TIMEOUT_MS } = {}) {
-  // Bing is the primary source: DuckDuckGo's HTML endpoint answers with a
-  // bot-block page from datacenter IPs, which silently produced no results.
-  const bing = await fetchBingResults(query, limit, timeoutMs).catch(() => []);
-  if (bing.length) return bing;
+/** Bing wraps organic links in a redirect whose target is a base64 parameter. */
+function decodeBingHref(href) {
+  const value = String(href ?? "").replace(/&amp;/g, "&");
+  try {
+    const url = new URL(value, "https://www.bing.com");
+    const encoded = url.searchParams.get("u");
+    if (encoded?.startsWith("a1")) {
+      const base64 = encoded.slice(2).replace(/-/g, "+").replace(/_/g, "/");
+      const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+      const target = atob(padded);
+      if (/^https?:\/\//i.test(target)) return target;
+    }
+    return /^https?:\/\//i.test(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
 
-  const html = await fetchText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {}, timeoutMs);
+async function fetchBingHtmlResults(query, limit, timeoutMs) {
+  const html = await fetchText(
+    `https://www.bing.com/search?q=${encodeURIComponent(query)}&setlang=en-US&mkt=en-US`,
+    { Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" },
+    timeoutMs,
+  );
+  if (!html) return [];
+  const blocks = html.match(/<li class="b_algo"[\s\S]*?(?=<li class="b_algo"|<\/ol>)/g) ?? [];
+  const out = [];
+  for (const block of blocks) {
+    if (out.length >= limit) break;
+    const url = decodeBingHref(block.match(/<h2[^>]*>\s*<a[^>]+href="([^"]+)"/)?.[1]);
+    if (!url) continue;
+    const title = stripTags(block.match(/<h2[^>]*>([\s\S]*?)<\/h2>/)?.[1] ?? "");
+    const description = stripTags(block.match(/<p[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? "").slice(0, 300);
+    if (!title) continue;
+    out.push({ url, title, description, age: null, favicon: faviconFor(url), thumbnail: null });
+  }
+  return out;
+}
+
+async function fetchDuckDuckGoResults(query, limit, timeoutMs) {
+  const html = await fetchText(
+    `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
+    { Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" },
+    timeoutMs,
+  );
   if (!html) return [];
   const titles = [];
   const titleRe = /<a[^>]+class="result__a"[^>]+href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g;
@@ -166,6 +241,80 @@ async function fetchWebResults(query, limit = 12, { timeoutMs = FETCH_TIMEOUT_MS
     favicon: faviconFor(item.url),
     thumbnail: null,
   }));
+}
+
+const MAX_ENGINE_RESULTS = 30;
+
+/** Resolves with the first set that actually has matches, not with the first reply. */
+function firstRelevant(promises) {
+  return new Promise((resolve) => {
+    let pending = promises.length;
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    if (!pending) {
+      resolve([]);
+      return;
+    }
+    for (const promise of promises) {
+      promise.then(
+        (value) => {
+          pending -= 1;
+          if (value.length) finish(value);
+          else if (pending === 0) finish([]);
+        },
+        () => {
+          pending -= 1;
+          if (pending === 0) finish([]);
+        },
+      );
+    }
+  });
+}
+
+async function fetchWebResults(query, limit = 12, { timeoutMs = FETCH_TIMEOUT_MS } = {}) {
+  // The engines race and the first one with real matches wins, so a slow or
+  // degraded engine never delays or blocks a good answer. Every set is filtered
+  // for relevance before its limit applies: engines sometimes lead with
+  // unrelated blocks, and truncating first threw the real matches away.
+  const run = (engine) => engine(query, MAX_ENGINE_RESULTS, timeoutMs)
+    .then((raw) => keepRelevant(raw, query).slice(0, limit))
+    .catch(() => []);
+  const engines = [fetchBingHtmlResults, fetchDuckDuckGoResults, fetchBingRssResults];
+  const results = await firstRelevant(engines.map(run));
+  if (results.length) return results;
+  // Bing answers an unlucky request with unrelated pages and a good one a
+  // moment later, so one fresh round is worth the wait before giving up.
+  return firstRelevant([fetchBingHtmlResults, fetchDuckDuckGoResults].map(run));
+}
+
+/**
+ * The site that belongs to a named product or company is authoritative about
+ * itself and always current, so it is used when the engines have nothing: a
+ * question about a small product can otherwise reach the model with no sources
+ * at all. The page has to mention the name itself, which keeps an unrelated
+ * domain out.
+ */
+export async function findOfficialSource(query, { timeoutMs = PAGE_CONTENT_TIMEOUT_MS } = {}) {
+  const tokens = queryTokens(query);
+  const candidate = tokens[0];
+  if (!candidate || candidate.length < 3 || candidate.length > 30) return null;
+  const host = candidate.replace(/[^a-z0-9-]/g, "");
+  if (!host) return null;
+  const urls = [`https://${host}.com`, `https://www.${host}.com`, `https://${host}.ai`, `https://${host}.io`];
+  for (const url of urls) {
+    const html = await fetchText(url, { Accept: "text/html,application/xhtml+xml" }, timeoutMs);
+    if (!html) continue;
+    const content = extractReadableText(html).slice(0, 2_000);
+    const mentions = (content.toLowerCase().match(new RegExp(host.replace(/-/g, "\\-"), "g")) ?? []).length;
+    if (content.length < 200 || mentions < 2) continue;
+    const title = decodeEntities(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").trim().slice(0, 200) || host;
+    return { title, url, snippet: "", content };
+  }
+  return null;
 }
 
 export async function searchWeb(query, limit = 8, { timeoutMs = FETCH_TIMEOUT_MS } = {}) {
@@ -204,6 +353,11 @@ export async function fetchReferenceSummary(query, { timeoutMs = PAGE_CONTENT_TI
     const page = extractRaw ? Object.values(JSON.parse(extractRaw)?.query?.pages ?? {})[0] : null;
     const content = typeof page?.extract === "string" ? page.extract.trim().slice(0, maxChars) : "";
     if (!page?.title || content.length < 200) return null;
+    // Wikipedia answers with its closest article even when nothing really
+    // matches (a lookup for a small product once produced "Ant Group"), and an
+    // unrelated article would ground the answer in the wrong subject.
+    const tokens = queryTokens(text);
+    if (tokens.length && !String(page.title).toLowerCase().includes(tokens[0])) return null;
     return {
       title: page.title,
       url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, "_"))}`,
@@ -436,7 +590,22 @@ export async function handleSearchRoute(request, env, url) {
     if (type === "videos") return json(request, { results: await fetchVideoResults(query) });
     if (type === "news") return json(request, { results: await fetchNewsResults(query) });
     if (type === "finance") return json(request, { results: await fetchFinanceResults(query) });
-    return json(request, { results: await fetchWebResults(query) });
+    const results = await fetchWebResults(query);
+    if (results.length) return json(request, { results });
+    // A product the engines have nothing on is still answered by its own site.
+    const official = await findOfficialSource(query).catch(() => null);
+    return json(request, {
+      results: official
+        ? [{
+          title: official.title,
+          url: official.url,
+          description: official.snippet,
+          age: null,
+          favicon: faviconFor(official.url),
+          thumbnail: null,
+        }]
+        : [],
+    });
   } catch (error) {
     console.error("Engagera search request failed", String(error));
     return json(request, { error: "Search is temporarily unavailable" }, 502);

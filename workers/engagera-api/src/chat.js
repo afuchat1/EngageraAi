@@ -1,5 +1,5 @@
 import { authenticateChatRequest, corsHeaders, dbRequest, json } from "./platform.js";
-import { fetchPageContents, fetchReferenceSummary, searchWeb } from "./search.js";
+import { fetchPageContents, fetchReferenceSummary, findOfficialSource, searchWeb } from "./search.js";
 import { fetchFreeCompletion, freeProviderAvailability, getFreeProviders } from "./providers.js";
 
 // A long answer can stream for minutes, so the ceiling is generous; a provider
@@ -74,11 +74,51 @@ const AGENT_PROMPTS = {
 };
 
 const CURRENT_INFO_PATTERN =
-  /\b(latest|current|currently|today|tonight|this week|this month|recent|news|breaking|right now|as of now|weather|stock price)\b/i;
+  /\b(latest|current|currently|today|tonight|this week|this month|recent|news|breaking|right now|as of now|weather|stock price|price|pricing|release|released|launch|launched|founder|ceo|headquarters|valuation|funding|version|update)\b/i;
 // A direct request to research something turns web search on for every mode,
 // not only the ones that add it automatically.
 const SEARCH_REQUEST_PATTERN =
   /\b(?:search|google|look\s+up|browse)\b[^.!?]{0,60}\b(?:for|about)\b[^.!?]{2,120}|\b(?:search|browse)\s+(?:the\s+)?(?:web|internet|online)\b[^.!?]{2,120}|\blook\s+up\s+[^.!?]{2,120}/i;
+const ENTITY_QUESTION_PATTERN =
+  /\b(?:what|who|which|whose|tell me about|explain|describe|how does|what does|is|are|do|does)\b/i;
+const QUESTION_WORDS = new Set([
+  "what", "who", "whom", "whose", "which", "when", "where", "why", "how",
+  "tell", "explain", "describe", "give", "show", "list", "the", "and", "for",
+  "with", "about", "this", "that", "these", "those", "please", "you", "your",
+]);
+
+/**
+ * A named thing — a company, product, person or place — is exactly what the
+ * model's own knowledge goes stale on, so a question about one earns a live
+ * lookup. Brands are recognised by their own casing ("AfuChat", "OpenAI"), and
+ * by a capitalised word that is not simply the sentence's opening word.
+ */
+function mentionsNamedEntity(text) {
+  const words = String(text || "").replace(/[^\w\s'’-]+/g, " ").split(/\s+/).filter(Boolean);
+  return words.some((word, index) => {
+    const clean = word.replace(/^['’-]+|['’-]+$/g, "");
+    if (clean.length < 3) return false;
+    if (/[a-z][A-Z]/.test(clean)) return true;
+    if (index === 0 || QUESTION_WORDS.has(clean.toLowerCase())) return false;
+    return /^[A-Z][a-z]/.test(clean);
+  });
+}
+
+function needsLiveResearch(text, model) {
+  if (SEARCH_REQUEST_PATTERN.test(text)) return true;
+  if (!["engagera-pro", "engagera-auto"].includes(model)) return false;
+  if (CURRENT_INFO_PATTERN.test(text)) return true;
+  return ENTITY_QUESTION_PATTERN.test(text) && mentionsNamedEntity(text);
+}
+
+/** The answer is anchored to the real date, not to whenever the model was trained. */
+function currentDateLine() {
+  const today = new Date().toLocaleDateString("en-GB", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
+  });
+  return `Today is ${today} (UTC). Your own knowledge can be older than this, so for anything that changes — companies, products, people, prices, releases, events, records — answer from the supplied live results rather than memory, and never present outdated details as current.`;
+}
+
 const PERSONAL_CONTEXT_PATTERN =
   /\b(who am i|what(?:'s| is) my (?:name|role|preference|favorite)|what do you know about me|what have you learned about me|remember when i said)\b/i;
 const SENSITIVE_DATA_PATTERN = /\b(password|api key|secret|token|private key|credit card|bank account)\b/i;
@@ -331,7 +371,11 @@ function buildSearchQuery(text) {
   const named = words
     .filter((word) => /^[A-Z][\w'-]*$/.test(word) && !SEARCH_STOPWORDS.has(word.toLowerCase()))
     .slice(0, 4);
-  const rest = words.filter((word) => !named.includes(word));
+  // Question scaffolding ("what", "is", "the") only dilutes the ranking, so
+  // the rest of the sentence keeps its content words and nothing else.
+  const rest = words
+    .filter((word) => !named.includes(word))
+    .filter((word) => !SEARCH_STOPWORDS.has(word.toLowerCase().replace(/[^\w'-]/g, "")));
   return [...named, ...rest].join(" ").slice(0, 180);
 }
 
@@ -339,10 +383,16 @@ async function loadSearchContext(query) {
   try {
     // Search and the reference lookup run together, on a hard budget, so a
     // slow source can never delay the answer.
-    const [sources, reference] = await Promise.all([
-      searchWeb(buildSearchQuery(query), 4, { timeoutMs: SEARCH_TIMEOUT_MS }),
-      fetchReferenceSummary(query, { timeoutMs: SEARCH_TIMEOUT_MS }).catch(() => null),
+    const searchQuery = buildSearchQuery(query);
+    const [found, reference] = await Promise.all([
+      searchWeb(searchQuery, 4, { timeoutMs: SEARCH_TIMEOUT_MS }),
+      fetchReferenceSummary(searchQuery, { timeoutMs: SEARCH_TIMEOUT_MS }).catch(() => null),
     ]);
+    // When no engine has anything, the named product's own site is the
+    // authoritative and always-current source about itself.
+    const sources = found.length
+      ? found
+      : [await findOfficialSource(searchQuery, { timeoutMs: SEARCH_TIMEOUT_MS }).catch(() => null)].filter(Boolean);
     // Read the top pages themselves, so the answer is grounded in the real
     // page contents instead of a short search snippet.
     const contents = await fetchPageContents(sources.slice(0, 3), { limit: 3, maxChars: 1_800 })
@@ -352,7 +402,7 @@ async function loadSearchContext(query) {
       title: String(source.title || "Source").slice(0, 200),
       url: String(source.url || "").slice(0, 1_000),
       snippet: String(source.description || "").slice(0, 500),
-      content: contentByUrl.get(source.url) ?? "",
+      content: contentByUrl.get(source.url) ?? String(source.content || ""),
       ...(source.thumbnail ? { image: source.thumbnail } : {}),
     })).filter((source) => source.url);
     if (reference && !mapped.some((source) => source.url === reference.url)) {
@@ -1143,7 +1193,7 @@ export async function handleToolsGenerateRoute(request, env) {
     const allMessages = [
       {
         role: "system",
-        content: [BASE_POLICY, system].filter(Boolean).join("\n\n"),
+        content: [BASE_POLICY, currentDateLine(), system].filter(Boolean).join("\n\n"),
       },
       ...messages.filter((message) => message.role !== "system"),
     ];
@@ -1323,8 +1373,7 @@ export async function handleChatRoute(request, env) {
 
   const wantsSearch = body.useAfuBot === true ||
     body.afubot === true ||
-    SEARCH_REQUEST_PATTERN.test(userText) ||
-    (["engagera-pro", "engagera-auto"].includes(model) && CURRENT_INFO_PATTERN.test(userText));
+    needsLiveResearch(userText, model);
   // Search and account lookups run together, so the answer waits for the
   // slowest of them rather than for their sum.
   const [sources, privateContext, documentContext] = await Promise.all([
@@ -1340,8 +1389,12 @@ export async function handleChatRoute(request, env) {
   const agent = typeof body.agent === "string" ? AGENT_PROMPTS[body.agent] : "";
   const systemPrompt = [
     BASE_POLICY,
+    currentDateLine(),
     searchInfo
-      ? "Base every factual claim on the supplied page contents. If they do not answer the question, say so plainly instead of guessing."
+      ? "Live results retrieved for this message are supplied below. Base every factual claim on them and prefer them over your own memory: if they contradict what you remember, the results are current and your memory is not. If they do not answer the question, say so plainly instead of guessing."
+      : "",
+    wantsSearch && !searchInfo
+      ? "No live results came back for this message. Say that you could not check the web right now and that your information may be out of date, instead of guessing or implying that you searched."
       : "",
     MODE_PROMPTS[model] || MODE_PROMPTS["engagera-pro"],
     agent || "",
