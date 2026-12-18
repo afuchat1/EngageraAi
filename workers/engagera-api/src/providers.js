@@ -113,10 +113,11 @@ export function getFreeProviders(env, { vision = false, modelAlias = "engagera-p
       kind: "openai-compatible",
       url: config.url,
       apiKey: env[config.key],
-      // OpenRouter free endpoints think before answering unless reasoning is
-      // turned off, which delays the first visible token by seconds. Reasoning
-      // mode keeps it on; every other mode answers directly.
-      ...(id === "openrouter" ? { reasoningOff: modelAlias !== "engagera-reason" } : {}),
+      // OpenRouter free endpoints and NVIDIA's hosted models think before
+      // answering unless reasoning is turned off, which delays the first
+      // visible token by seconds. Reasoning mode keeps it on; every other mode
+      // answers directly.
+      ...(id === "openrouter" || id === "nvidia" ? { reasoningOff: modelAlias !== "engagera-reason" } : {}),
     });
   }
   return providers;
