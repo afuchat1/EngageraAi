@@ -186,8 +186,8 @@ const styles = StyleSheet.create({
   },
   text: {
     fontSize: 16,
-    lineHeight: 23,
-    fontFamily: 'Inter_400Regular',
+    lineHeight: 24,
+    fontFamily: 'Inter_500Medium',
   },
   cursor: {
     fontSize: 15,
@@ -208,6 +208,7 @@ const styles = StyleSheet.create({
     maxWidth: 180,
   },
   crawlText: {
-    fontSize: 11,
+    fontSize: 12,
+    fontFamily: 'Inter_500Medium',
   },
 });

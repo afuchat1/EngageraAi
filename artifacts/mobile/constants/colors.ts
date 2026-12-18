@@ -32,7 +32,7 @@ const colors = {
 
     // Muted / subdued elements (dividers, timestamps, placeholders)
     muted: '#141414',
-    mutedForeground: '#8a8a8a',
+    mutedForeground: '#a6a6a6',
 
     // Accent highlights (badges, selected items, focus rings)
     accent: '#1c1c1c',
@@ -43,8 +43,8 @@ const colors = {
     destructiveForeground: '#ffffff',
 
     // Borders and input outlines
-    border: 'rgba(255,255,255,0.15)',
-    input: 'rgba(255,255,255,0.15)',
+    border: 'rgba(255,255,255,0.22)',
+    input: 'rgba(255,255,255,0.22)',
 
     // Subtle glow used behind the brand mark and floating surfaces.
     glow: 'rgba(255,255,255,0.06)',

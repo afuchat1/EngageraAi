@@ -56,7 +56,7 @@ interface ComposerProps {
 
 function Composer({ input, onChange, onSend, onKeyDown, isLoading, textareaRef, placeholder }: ComposerProps) {
   return (
-    <div className="relative rounded-[26px] border border-white/[0.10] bg-[#0a0a0a] focus-within:border-white/25 transition-colors shadow-[0_18px_60px_-20px_rgba(0,0,0,0.95)]">
+    <div className="relative rounded-[26px] border border-white/[0.18] bg-[#0a0a0a] focus-within:border-white/40 transition-colors shadow-[0_18px_60px_-20px_rgba(0,0,0,0.95)]">
       <textarea
         ref={textareaRef}
         value={input}
@@ -66,17 +66,17 @@ function Composer({ input, onChange, onSend, onKeyDown, isLoading, textareaRef, 
         rows={1}
         aria-label="Message Engagera"
         placeholder={placeholder}
-        className="w-full bg-transparent outline-none resize-none px-5 pt-4 pb-1 text-[15px] leading-relaxed text-white placeholder:text-white/25 max-h-52 min-h-[46px] scrollbar-thin"
+        className="w-full bg-transparent outline-none resize-none px-5 pt-4 pb-1 text-[15px] font-medium leading-relaxed text-white placeholder:text-white/45 max-h-52 min-h-[46px] scrollbar-thin"
       />
       <div className="flex items-center justify-between gap-3 pl-5 pr-2.5 pb-2.5">
-        <p className="text-[11px] text-white/25 truncate">
+        <p className="text-[11.5px] font-medium text-white/55 truncate">
           Engagera picks the right capability for your request
         </p>
         <button
           onClick={onSend}
           disabled={!input.trim() || isLoading}
           aria-label="Send message"
-          className="shrink-0 h-9 px-4 rounded-full bg-white text-black text-[13px] font-semibold inline-flex items-center gap-1.5 hover:bg-white/90 disabled:opacity-25 disabled:cursor-not-allowed transition-all"
+          className="shrink-0 h-9 px-4 rounded-full bg-white text-black text-[13px] font-bold inline-flex items-center gap-1.5 hover:bg-white/90 disabled:opacity-25 disabled:cursor-not-allowed transition-all"
         >
           {isLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowUp className="w-3.5 h-3.5" />}
           <span className="hidden sm:inline">{isLoading ? "Working" : "Send"}</span>
@@ -418,30 +418,30 @@ export default function Landing() {
       <div className="p-3">
         <button
           onClick={handleNewChat}
-          className="w-full flex items-center gap-2 px-4 py-2.5 bg-white text-black text-sm font-semibold rounded-xl hover:bg-white/90 transition-colors"
+          className="w-full flex items-center gap-2 px-4 py-2.5 bg-white text-black text-[13.5px] font-bold rounded-xl hover:bg-white/90 transition-colors"
         >
           <Plus className="w-4 h-4" />
           New chat
         </button>
       </div>
       <div className="px-3 pb-2">
-        <div className="flex items-center gap-2 px-3 h-9 rounded-xl border border-white/[0.08] bg-white/[0.03] focus-within:border-white/20 transition-colors">
-          <Search className="w-3.5 h-3.5 shrink-0 text-white/30" />
+        <div className="flex items-center gap-2 px-3 h-10 rounded-xl border border-white/[0.16] bg-white/[0.06] focus-within:border-white/40 transition-colors">
+          <Search className="w-4 h-4 shrink-0 text-white/60" />
           <input
             value={historyQuery}
             onChange={(event) => setHistoryQuery(event.target.value)}
             placeholder="Search chats"
             aria-label="Search chats"
-            className="w-full bg-transparent outline-none text-xs text-white placeholder:text-white/30"
+            className="w-full bg-transparent outline-none text-[13px] font-medium text-white placeholder:text-white/50"
           />
         </div>
       </div>
-      <p className="px-5 pt-3 pb-1.5 text-[10px] font-mono uppercase tracking-widest text-white/25">
-        Chats
+      <p className="px-5 pt-3 pb-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-white/60">
+        History
       </p>
       <div className="flex-1 overflow-y-auto scrollbar-thin px-2 pb-2 space-y-0.5">
         {filteredChatConversations.length === 0 ? (
-          <div className="p-4 text-center text-white/25 text-xs">
+          <div className="p-4 text-center text-white/55 text-[12.5px] font-medium">
             {historyQuery ? "No matching chats." : "Nothing here yet."}
           </div>
         ) : (
@@ -451,20 +451,20 @@ export default function Landing() {
               onClick={() => loadConversation(conv.id)}
               className={`group flex items-center justify-between gap-2 pl-3 pr-2 py-2.5 cursor-pointer text-sm transition-colors rounded-xl ${
                 conversationId === conv.id
-                  ? "bg-white/[0.09] text-white"
-                  : "text-white/60 hover:bg-white/[0.05] hover:text-white/85"
+                  ? "bg-white/[0.14] text-white"
+                  : "text-white/80 hover:bg-white/[0.08] hover:text-white"
               }`}
             >
               <div className="flex items-center gap-2.5 overflow-hidden">
-                <MessageSquare className="w-3.5 h-3.5 shrink-0 text-white/25" />
-                <span className="truncate text-[13px]">{conv.title || "New Conversation"}</span>
+                <MessageSquare className="w-4 h-4 shrink-0 text-white/55" />
+                <span className="truncate text-[13.5px] font-semibold">{conv.title || "New Conversation"}</span>
               </div>
               <button
                 onClick={(e) => handleDeleteConversation(conv.id, e)}
                 aria-label={`Delete ${conv.title || "conversation"}`}
-                className="text-white/20 hover:text-white/60 shrink-0 p-1 rounded-md opacity-0 group-hover:opacity-100 focus:opacity-100 transition-all"
+                className="text-white/45 hover:text-white shrink-0 p-1 rounded-md opacity-60 group-hover:opacity-100 focus:opacity-100 transition-all"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-4 h-4" />
               </button>
             </div>
           ))
@@ -480,11 +480,11 @@ export default function Landing() {
           className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left transition-colors ${
             location === "/settings"
               ? "bg-white text-black"
-              : "text-white/55 hover:text-white hover:bg-white/[0.06]"
+              : "text-white/80 hover:text-white hover:bg-white/[0.08]"
           }`}
         >
-          <UserCircle className="w-4 h-4 shrink-0" />
-          <span className="truncate text-[13px] font-medium">{displayName ?? user?.email ?? "Profile"}</span>
+          <UserCircle className="w-[18px] h-[18px] shrink-0" />
+          <span className="truncate text-[13.5px] font-semibold">{displayName ?? user?.email ?? "Profile"}</span>
         </button>
       </div>
     </div>
@@ -512,11 +512,11 @@ export default function Landing() {
               <Sheet open={isMobileSidebarOpen} onOpenChange={setIsMobileSidebarOpen}>
                 <SheetTrigger asChild>
                   <button
-                    aria-label="Open chats"
-                    className="flex items-center gap-1.5 px-3 h-8 rounded-full border border-white/[0.10] bg-white/[0.03] text-[12px] font-medium text-white/55 hover:text-white hover:bg-white/[0.07] transition-colors"
+                    aria-label="Open history"
+                    className="flex items-center gap-1.5 px-3.5 h-9 rounded-full border border-white/[0.18] bg-white/[0.06] text-[12.5px] font-semibold text-white/85 hover:text-white hover:bg-white/[0.12] transition-colors"
                   >
-                    <Menu className="w-3.5 h-3.5" />
-                    Chats
+                    <Menu className="w-4 h-4" />
+                    History
                   </button>
                 </SheetTrigger>
                 <SheetContent side="left" className="p-0 bg-[#060606] border-0 w-[280px] rounded-none sm:max-w-none">
@@ -526,9 +526,9 @@ export default function Landing() {
               <button
                 onClick={handleNewChat}
                 aria-label="New chat"
-                className="flex items-center gap-1.5 px-3 h-8 rounded-full border border-white/[0.10] bg-white/[0.03] text-[12px] font-medium text-white/55 hover:text-white hover:bg-white/[0.07] transition-colors"
+                className="flex items-center gap-1.5 px-3.5 h-9 rounded-full border border-white/[0.18] bg-white/[0.06] text-[12.5px] font-semibold text-white/85 hover:text-white hover:bg-white/[0.12] transition-colors"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4" />
                 New
               </button>
             </div>
@@ -545,10 +545,10 @@ export default function Landing() {
                       <img src={logoSrc} alt="" className="relative w-10 h-10 rounded-xl" />
                     </div>
                     <div>
-                      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+                      <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
                         {user ? `Hi ${displayName ?? "there"}` : "How can I help you today?"}
                       </h1>
-                      <p className="text-[13px] text-white/40 mt-0.5">
+                      <p className="text-[13.5px] font-medium text-white/65 mt-0.5">
                         Ask anything — answers, research, code, images. No modes to pick.
                       </p>
                     </div>
@@ -571,8 +571,8 @@ export default function Landing() {
                         onClick={() => useSuggestion(s.prompt)}
                         className="group flex items-start gap-2 px-3.5 py-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/[0.14] text-left transition-colors"
                       >
-                        <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5 text-white/25 group-hover:text-white/50 transition-colors" />
-                        <span className="text-[12px] text-white/55 group-hover:text-white/80 leading-snug transition-colors">
+                        <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-white/50 group-hover:text-white/80 transition-colors" />
+                        <span className="text-[12.5px] font-medium text-white/80 group-hover:text-white leading-snug transition-colors">
                           {s.label}
                         </span>
                       </button>
@@ -580,7 +580,7 @@ export default function Landing() {
                   </div>
 
                   {!user && (
-                    <p className="text-[11px] text-white/30 mt-5">
+                    <p className="text-[12px] font-medium text-white/60 mt-5">
                       Sign in to send messages and keep your conversations.
                     </p>
                   )}
@@ -675,7 +675,7 @@ export default function Landing() {
                   textareaRef={chatInputRef}
                   placeholder="Message Engagera…"
                 />
-                <p className="text-center mt-2 text-[10px] text-white/20">
+                <p className="text-center mt-2 text-[11px] font-medium text-white/45">
                   Engagera can make mistakes. Verify important information.
                 </p>
               </div>

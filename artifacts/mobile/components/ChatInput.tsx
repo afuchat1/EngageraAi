@@ -140,7 +140,7 @@ export function ChatInput({
               >
                 <Ionicons
                   name={option.icon}
-                  size={18}
+                  size={19}
                   color={option.comingSoon ? colors.mutedForeground : colors.foreground}
                 />
                 <Text
@@ -260,9 +260,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   roundBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
@@ -283,14 +283,14 @@ const styles = StyleSheet.create({
   },
   input: {
     fontSize: 16,
-    fontFamily: 'Inter_400Regular',
+    fontFamily: 'Inter_500Medium',
     maxHeight: 120,
     paddingVertical: 8,
   },
   sendBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -327,8 +327,8 @@ const styles = StyleSheet.create({
   },
   menuLabel: {
     flex: 1,
-    fontSize: 14,
-    fontFamily: 'Inter_500Medium',
+    fontSize: 15,
+    fontFamily: 'Inter_600SemiBold',
   },
   soonBadge: {
     paddingHorizontal: 7,

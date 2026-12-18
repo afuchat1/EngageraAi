@@ -268,12 +268,18 @@ export default function ChatScreen() {
         <Pressable
           onPress={() => { setSidebarOpen(true); setRefreshToken((t) => t + 1); }}
           hitSlop={10}
-          style={styles.headerBtn}
+          accessibilityLabel="Open history"
+          style={[styles.headerBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
         >
           <Ionicons name="menu-outline" size={24} color={colors.foreground} />
         </Pressable>
         <ModeSwitch value={mode} onChange={setMode} />
-        <Pressable onPress={handleNewChat} hitSlop={10} style={styles.headerBtn}>
+        <Pressable
+          onPress={handleNewChat}
+          hitSlop={10}
+          accessibilityLabel="New chat"
+          style={[styles.headerBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
+        >
           <Ionicons name="create-outline" size={22} color={colors.foreground} />
         </Pressable>
       </View>
@@ -388,8 +394,10 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   headerBtn: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -406,6 +414,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 40,
   },
   emptyMark: { alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
-  emptyTitle: { fontSize: 19, fontFamily: 'Inter_700Bold', letterSpacing: -0.2 },
-  emptyBody: { fontSize: 13, fontFamily: 'Inter_400Regular', textAlign: 'center', lineHeight: 19 },
+  emptyTitle: { fontSize: 21, fontFamily: 'Inter_700Bold', letterSpacing: -0.2 },
+  emptyBody: { fontSize: 14, fontFamily: 'Inter_500Medium', textAlign: 'center', lineHeight: 21 },
 });
