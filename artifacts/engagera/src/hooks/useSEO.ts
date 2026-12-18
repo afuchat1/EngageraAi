@@ -4,12 +4,17 @@ interface SEOOptions {
   title: string;
   description?: string;
   path?: string;
+  noindex?: boolean;
 }
 
 const DEFAULT_TITLE = "Engagera — AI Platform by AfuAI | AfuChat Technologies";
 const DEFAULT_DESCRIPTION =
   "Engagera is an advanced AI platform built by AfuAI, the AI division of AfuChat Technologies Limited. Chat with a powerful AI assistant, access developer APIs, and build AI-powered products. Trained and owned by the AfuAI team.";
 const SITE_URL = "https://engagera.afuchat.com";
+
+export const DEFAULT_ROBOTS =
+  "index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1";
+export const NOINDEX_ROBOTS = "noindex, nofollow";
 
 function setMetaByName(name: string, content: string) {
   let el = document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
@@ -41,14 +46,20 @@ function setCanonical(href: string) {
   el.setAttribute("href", href);
 }
 
+/** Tells crawlers whether the current route may be indexed. */
+export function applyRobots(indexable: boolean) {
+  setMetaByName("robots", indexable ? DEFAULT_ROBOTS : NOINDEX_ROBOTS);
+  setMetaByName("googlebot", indexable ? DEFAULT_ROBOTS : NOINDEX_ROBOTS);
+}
+
 /**
- * Updates document.title and the description/canonical/OG/Twitter meta tags
- * for the current route, then restores the site-wide defaults on unmount.
+ * Updates document.title and the description/canonical/robots/OG/Twitter meta
+ * tags for the current route, then restores the site-wide defaults on unmount.
  * Engagera is a single-page app, so every route otherwise inherits the same
- * <title>/meta from index.html -- this gives public routes (docs, sign-in,
- * sign-up, etc.) their own distinct, crawlable metadata.
+ * <title>/meta from index.html -- this gives public routes (home, docs, about,
+ * sign-in) their own distinct, crawlable metadata.
  */
-export function useSEO({ title, description, path = "/" }: SEOOptions) {
+export function useSEO({ title, description, path = "/", noindex = false }: SEOOptions) {
   useEffect(() => {
     const desc = description ?? DEFAULT_DESCRIPTION;
     const url = `${SITE_URL}${path === "/" ? "/" : path}`;
@@ -56,6 +67,7 @@ export function useSEO({ title, description, path = "/" }: SEOOptions) {
     document.title = title;
     setMetaByName("description", desc);
     setCanonical(url);
+    applyRobots(!noindex);
 
     setMetaByProperty("og:title", title);
     setMetaByProperty("og:description", desc);
@@ -67,12 +79,13 @@ export function useSEO({ title, description, path = "/" }: SEOOptions) {
     return () => {
       document.title = DEFAULT_TITLE;
       setMetaByName("description", DEFAULT_DESCRIPTION);
-      setCanonical(SITE_URL);
+      setCanonical(`${SITE_URL}/`);
+      applyRobots(true);
       setMetaByProperty("og:title", DEFAULT_TITLE);
       setMetaByProperty("og:description", DEFAULT_DESCRIPTION);
-      setMetaByProperty("og:url", SITE_URL);
+      setMetaByProperty("og:url", `${SITE_URL}/`);
       setMetaByName("twitter:title", DEFAULT_TITLE);
       setMetaByName("twitter:description", DEFAULT_DESCRIPTION);
     };
-  }, [title, description, path]);
+  }, [title, description, path, noindex]);
 }

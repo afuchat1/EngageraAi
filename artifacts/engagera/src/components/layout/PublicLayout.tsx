@@ -19,6 +19,7 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
   const navLinks = [
     { href: "/", label: "Chat" },
     { href: "/docs", label: "Docs" },
+    { href: "/about", label: "About" },
   ];
 
   return (

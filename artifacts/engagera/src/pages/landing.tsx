@@ -18,6 +18,7 @@ import { WebCrawlIndicator } from "@/components/WebCrawlIndicator";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { detectModel } from "@/lib/autoModel";
 import PublicLayout from "@/components/layout/PublicLayout";
+import { useSEO } from "@/hooks/useSEO";
 
 interface DisplayMessage {
   role: "user" | "assistant";
@@ -87,6 +88,12 @@ function Composer({ input, onChange, onSend, onKeyDown, isLoading, textareaRef, 
 }
 
 export default function Landing() {
+  useSEO({
+    title: "Engagera — AI Chat, Research & Developer API | AfuAI",
+    description:
+      "Chat with Engagera, the AI assistant built and trained by AfuAI at AfuChat Technologies Limited: live web research, document writing, code and image generation, plus a developer REST API.",
+    path: "/",
+  });
   const { user, displayName } = useAuth();
   const [location, setLocation] = useLocation();
   const [conversationId, setConversationId] = useState<number | undefined>();

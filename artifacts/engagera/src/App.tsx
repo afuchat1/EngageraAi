@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setAuthTokenGetter, setFallbackBearerToken, setGuestSessionId, setUnauthorizedHandler, setUrlMapper } from "@workspace/api-client-react";
+import { applyRobots } from "@/hooks/useSEO";
 import { API_BASE, AI_API_BASE, engageraAuth, getAccessToken, getGuestSessionId, refreshAccessToken } from "@/lib/engagera";
 import { initAnalytics, identifyUser, resetUser } from "@/lib/analytics";
 import { useAuth } from "@/hooks/useAuth";
@@ -11,6 +12,7 @@ import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { AlertProvider } from "@/components/ui/alert-toast";
 
 import Landing from "./pages/landing";
+import About from "./pages/about";
 import SignIn from "./pages/sign-in";
 import ForgotPassword from "./pages/forgot-password";
 import ResetPassword from "./pages/reset-password";
@@ -33,12 +35,20 @@ const queryClient = new QueryClient();
 
 const API_V1 = API_BASE;
 const AI_V1 = AI_API_BASE;
-const PUBLIC_AUTH_ROUTES = new Set([
+// Routes anyone can open, anonymous visitors and crawlers included.
+const PUBLIC_ROUTES = new Set([
+  "/",
+  "/docs",
+  "/about",
   "/sign-in",
   "/sign-up",
   "/forgot-password",
   "/reset-password",
 ]);
+
+// Routes search engines may index. Everything else (app, admin, auth flows
+// that shouldn't rank) is served noindex.
+const INDEXABLE_ROUTES = new Set(["/", "/docs", "/about", "/sign-in"]);
 
 setAuthTokenGetter(getAccessToken);
 setUnauthorizedHandler(refreshAccessToken);
@@ -96,19 +106,24 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const [location, setLocation] = useLocation();
   const pathname = location.split("?")[0] || "/";
-  const isPublicAuthRoute = PUBLIC_AUTH_ROUTES.has(pathname);
+  const isPublicRoute = PUBLIC_ROUTES.has(pathname);
 
   useEffect(() => {
-    if (!loading && !user && !isPublicAuthRoute) {
+    if (!loading && !user && !isPublicRoute) {
       setLocation(`/sign-in?returnTo=${encodeURIComponent(location)}`);
     }
-  }, [isPublicAuthRoute, loading, location, setLocation, user]);
+  }, [isPublicRoute, loading, location, setLocation, user]);
+
+  // Private screens must never be indexed, even though they share this document.
+  useEffect(() => {
+    applyRobots(INDEXABLE_ROUTES.has(pathname));
+  }, [pathname]);
 
   if (loading) {
     return <div className="min-h-screen bg-black" aria-busy="true" />;
   }
 
-  if (!user && !isPublicAuthRoute) {
+  if (!user && !isPublicRoute) {
     return null;
   }
 
@@ -120,6 +135,7 @@ function Router() {
     <Switch>
       <Route path="/" component={Landing} />
       <Route path="/docs" component={Docs} />
+      <Route path="/about" component={About} />
       <Route path="/sign-in" component={SignIn} />
       {/* Accounts are created on AfuChat; the old sign-up URL lands on sign-in. */}
       <Route path="/sign-up"><Redirect to="/sign-in" /></Route>
