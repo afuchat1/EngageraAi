@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { getFreeProviders } from "../src/providers.js";
+import { afterEach, test } from "node:test";
+import { fetchFreeCompletion, getFreeProviders } from "../src/providers.js";
+
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
 
 test("uses only explicitly free-tier or free-model provider routes", () => {
   const providers = getFreeProviders({
@@ -16,15 +22,43 @@ test("uses only explicitly free-tier or free-model provider routes", () => {
   });
 
   assert.deepEqual(providers.map(({ id }) => id), [
+    "openrouter",
     "groq",
     "nvidia",
-    "openrouter",
     "cerebras",
     "cloudflare",
     "pollinations",
   ]);
   assert.equal(providers.find(({ id }) => id === "openrouter").model, "nvidia/model:free");
   assert.equal(providers.find(({ id }) => id === "nvidia").url, "https://integrate.api.nvidia.com/v1/chat/completions");
+});
+
+test("leaves Hugging Face out of the chain: its router serves no free provider", () => {
+  // The token alone never helped, and even an explicitly named free model
+  // fails with "not supported by any provider you have enabled", so the
+  // provider is not part of the fallback chain at all.
+  const providers = getFreeProviders({
+    HF_TOKEN: "test-hf",
+    HF_FREE_MODEL: "Qwen/Qwen3-8B",
+    HF_FREE_LITE_MODEL: "Qwen/Qwen3-4B",
+    HF_FREE_VISION_MODEL: "Qwen/Qwen2.5-VL-7B-Instruct",
+  });
+  assert.equal(providers.some(({ id }) => id === "huggingface"), false);
+});
+
+test("sends stream_options only to OpenRouter, which is the only endpoint that accepts it", async () => {
+  const bodies = [];
+  globalThis.fetch = async (url, init) => {
+    bodies.push({ url, body: JSON.parse(init.body) });
+    return new Response("data: [DONE]\n\n", { status: 200 });
+  };
+
+  const base = { kind: "openai-compatible", model: "free-model", apiKey: "test" };
+  await fetchFreeCompletion({}, { ...base, id: "openrouter", url: "https://openrouter.example/chat/completions" }, [{ role: "user", content: "hi" }], { stream: true });
+  await fetchFreeCompletion({}, { ...base, id: "pollinations", url: "https://text.pollinations.ai/openai" }, [{ role: "user", content: "hi" }], { stream: true });
+
+  assert.deepEqual(bodies[0].body.stream_options, { include_usage: true });
+  assert.equal(bodies[1].body.stream_options, undefined);
 });
 
 test("does not enable paid Groq, Cerebras, Cloudflare, or OpenRouter routes by default", () => {
@@ -50,4 +84,58 @@ test("maps Lite requests to smaller configured free models", () => {
 
   assert.equal(providers.find(({ id }) => id === "groq").model, "openai/gpt-oss-20b");
   assert.equal(providers.find(({ id }) => id === "nvidia").model, "nvidia/nemotron-3.5-lightning-30b-a3b");
+});
+
+test("OpenRouter answers with reasoning off except in reasoning mode", () => {
+  const env = { OPENROUTER_API_KEY: "test-openrouter", OPENROUTER_FREE_MODEL: "vendor/model:free" };
+
+  assert.equal(getFreeProviders(env).find(({ id }) => id === "openrouter").reasoningOff, true);
+  assert.equal(
+    getFreeProviders(env, { modelAlias: "engagera-reason" }).find(({ id }) => id === "openrouter").reasoningOff,
+    false,
+  );
+});
+
+test("Lite mode uses the faster free model when one is configured", () => {
+  const env = {
+    OPENROUTER_API_KEY: "test-openrouter",
+    OPENROUTER_FREE_MODEL: "vendor/model:free",
+    OPENROUTER_FREE_LITE_MODEL: "fast/model:free",
+  };
+
+  assert.equal(
+    getFreeProviders(env, { modelAlias: "engagera-lite" }).find(({ id }) => id === "openrouter").model,
+    "fast/model:free",
+  );
+  assert.equal(getFreeProviders(env).find(({ id }) => id === "openrouter").model, "vendor/model:free");
+});
+
+test("retries without the reasoning opt-out when an endpoint requires reasoning", async () => {
+  const bodies = [];
+  globalThis.fetch = async (url, init) => {
+    bodies.push(JSON.parse(init.body));
+    if (bodies.length === 1) {
+      return new Response(JSON.stringify({
+        error: { message: "Reasoning is mandatory for this endpoint and cannot be disabled." },
+      }), { status: 400, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("data: [DONE]\n\n", { status: 200 });
+  };
+
+  const provider = {
+    id: "openrouter",
+    model: "vendor/model:free",
+    kind: "openai-compatible",
+    url: "https://openrouter.example/chat/completions",
+    apiKey: "test-openrouter",
+    reasoningOff: true,
+  };
+  const response = await fetchFreeCompletion({}, provider, [{ role: "user", content: "hi" }], {
+    stream: true,
+    maxTokens: 20,
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(bodies[0].reasoning, { enabled: false });
+  assert.equal(bodies[1].reasoning, undefined);
 });

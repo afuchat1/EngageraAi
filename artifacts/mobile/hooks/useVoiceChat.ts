@@ -3,8 +3,8 @@
  *
  * Pipeline:
  *   1. expo-audio records microphone (VAD-driven, no manual send)
- *   2. Groq Whisper (via Supabase STT edge fn) transcribes speech → text
- *   3. Groq LLM (via Supabase pollinations edge fn) generates contextual reply
+ *   2. Engagera speech-to-text transcribes speech → text
+ *   3. Engagera generates the contextual reply
  *   4. expo-speech speaks the reply aloud (native TTS)
  *   5. Loop restarts automatically after speech ends
  *
@@ -33,7 +33,7 @@ import { apiUrl, aiApiUrl } from '@/lib/engagera';
 import { buildAuthHeaders } from '@/lib/chat';
 
 const STT_URL        = aiApiUrl('/stt');
-const POLLINATIONS   = apiUrl('/tools/generate');
+const GENERATE_API   = apiUrl('/tools/generate');
 const CONVERSATIONS  = apiUrl('/conversations');
 
 // VAD thresholds
@@ -193,7 +193,7 @@ export function useVoiceChat(options: UseVoiceChatOptions = {}) {
     if (maxDurTimerRef.current)  { clearTimeout(maxDurTimerRef.current);  maxDurTimerRef.current  = null; }
   }, []);
 
-  // ── STT via Groq Whisper ───────────────────────────────────────────────────
+  // ── Speech to text ─────────────────────────────────────────────────────────
   const transcribe = useCallback(async (uri: string): Promise<string | null> => {
     try {
       const headers = await buildAuthHeaders();
@@ -247,7 +247,7 @@ export function useVoiceChat(options: UseVoiceChatOptions = {}) {
     }
   }, [setS]);
 
-  // ── LLM reply via Groq (non-streaming) ────────────────────────────────────
+  // ── Reply via Engagera (non-streaming) ────────────────────────────────────
   const getReply = useCallback(async (userText: string): Promise<void> => {
     if (!activeRef.current) return;
     setS('thinking');
@@ -260,14 +260,14 @@ export function useVoiceChat(options: UseVoiceChatOptions = {}) {
 
     const attempt = async (): Promise<string | null> => {
       const headers  = await buildHeaders();
-      const response = await fetch(POLLINATIONS, {
+      const response = await fetch(GENERATE_API, {
         method:  'POST',
         headers,
         body:    JSON.stringify({ type: 'text', model, messages, system, stream: false }),
       });
       if (!response.ok) {
         const body = await response.text().catch(() => '');
-        throw new Error(`LLM error ${response.status}: ${body.slice(0, 120)}`);
+        throw new Error(`Engagera error ${response.status}: ${body.slice(0, 120)}`);
       }
       const data = await response.json() as {
         choices?: Array<{ message?: { content?: string } }>;

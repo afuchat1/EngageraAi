@@ -1,4 +1,4 @@
-export const API_BASE = "https://engagera.afuchat.com/v1";
+export const API_BASE = "https://api.afuchat.com/v1/ai";
 export const AI_API_BASE = "https://api.afuchat.com/v1/ai";
 
 export interface EngageraUser {
@@ -23,9 +23,13 @@ type AuthListener = (event: AuthEvent, session: EngageraSession | null) => void;
 
 const SESSION_KEY = "engagera.session.v1";
 const GUEST_KEY = "engagera.guest.v1";
+// Refresh this many seconds before the access token expires, so a request in
+// flight never leaves with a token that dies mid-flight.
+const REFRESH_SKEW_SECONDS = 120;
 const listeners = new Set<AuthListener>();
 let sessionCache: EngageraSession | null | undefined;
 let refreshInFlight: Promise<EngageraSession | null> | null = null;
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function apiUrl(path: string): string {
   return `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
@@ -51,13 +55,74 @@ function notify(event: AuthEvent, session: EngageraSession | null): void {
   for (const listener of listeners) listener(event, session);
 }
 
+// Reads the persisted session directly, bypassing the in-memory cache, so a
+// token another tab just rotated can be adopted instead of forcing a sign-out.
+function readPersistedSession(): EngageraSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SESSION_KEY);
+    return raw ? (JSON.parse(raw) as EngageraSession) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Only a rejected refresh token means the session is really gone. A network
+// blip or a 5xx must never sign the user out.
+function isRejectedSession(error: unknown): boolean {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 400 || status === 401 || status === 403;
+}
+
+function scheduleRefresh(session: EngageraSession | null): void {
+  if (typeof window === "undefined") return;
+  if (refreshTimer) {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+  if (!session?.refresh_token) return;
+  const secondsLeft = session.expires_at - Math.floor(Date.now() / 1000) - REFRESH_SKEW_SECONDS;
+  const delay = Math.min(Math.max(secondsLeft, 5) * 1000, 2_000_000_000);
+  refreshTimer = setTimeout(() => {
+    void refreshSession();
+  }, delay);
+}
+
 function storeSession(session: EngageraSession | null, event: AuthEvent): void {
   sessionCache = session;
   if (typeof window !== "undefined") {
     if (session) window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
     else window.localStorage.removeItem(SESSION_KEY);
   }
+  scheduleRefresh(session);
   notify(event, session);
+}
+
+if (typeof window !== "undefined") {
+  // Keep every open tab on the same rotated session; without this a second tab
+  // refreshes with a spent token and logs the user out everywhere.
+  window.addEventListener("storage", (event) => {
+    if (event.key !== SESSION_KEY) return;
+    let next: EngageraSession | null = null;
+    try {
+      next = event.newValue ? (JSON.parse(event.newValue) as EngageraSession) : null;
+    } catch {
+      next = null;
+    }
+    if ((next?.access_token ?? null) === (sessionCache?.access_token ?? null)) return;
+    sessionCache = next;
+    scheduleRefresh(next);
+    notify(next ? "TOKEN_REFRESHED" : "SIGNED_OUT", next);
+  });
+  // A tab that was asleep or offline refreshes as soon as it is visible again.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    const session = readStoredSession();
+    if (!session) return;
+    if (session.expires_at - Math.floor(Date.now() / 1000) < REFRESH_SKEW_SECONDS) {
+      void refreshSession();
+    }
+  });
 }
 
 function normalizeSession(raw: Record<string, unknown>): EngageraSession | null {
@@ -85,7 +150,7 @@ async function responseJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const payload = data as Record<string, unknown>;
     throw Object.assign(
-      new Error(String(payload.message ?? payload.error_description ?? payload.error ?? `Request failed (${response.status})`)),
+      new Error(String(payload.message ?? payload.msg ?? payload.error_description ?? payload.error ?? `Request failed (${response.status})`)),
       { status: response.status, data },
     );
   }
@@ -117,8 +182,8 @@ async function recoverSessionFromUrl(): Promise<void> {
     const result = await request<{ user: EngageraUser }>("/auth/session", {}, sessionToken);
     const session = normalizeSession({ ...raw, user: result.user });
     if (session) storeSession(session, "SIGNED_IN");
-  } catch {
-    storeSession(null, "SIGNED_OUT");
+  } catch (error) {
+    if (isRejectedSession(error)) storeSession(null, "SIGNED_OUT");
   } finally {
     const cleanUrl = `${window.location.pathname}${window.location.search}`;
     window.history.replaceState({}, document.title, cleanUrl);
@@ -127,13 +192,24 @@ async function recoverSessionFromUrl(): Promise<void> {
 
 export async function getSession(): Promise<EngageraSession | null> {
   await recoverSessionFromUrl();
-  return readStoredSession();
+  const session = readStoredSession();
+  scheduleRefresh(session);
+  return session;
 }
 
 export async function getAccessToken(): Promise<string | null> {
   const session = await getSession();
   if (!session) return null;
-  if (session.expires_at > Math.floor(Date.now() / 1000) + 60) return session.access_token;
+  if (session.expires_at > Math.floor(Date.now() / 1000) + REFRESH_SKEW_SECONDS) return session.access_token;
+  const refreshed = await refreshSession();
+  if (refreshed) return refreshed.access_token;
+  // The refresh failed transiently: keep using the current token while it is
+  // still valid instead of dropping the session.
+  return session.expires_at > Math.floor(Date.now() / 1000) ? session.access_token : null;
+}
+
+/** Renews the session and returns the new access token, or null when it could not be renewed. */
+export async function refreshAccessToken(): Promise<string | null> {
   return (await refreshSession())?.access_token ?? null;
 }
 
@@ -151,7 +227,20 @@ async function refreshSession(): Promise<EngageraSession | null> {
       if (!refreshed) throw new Error("The server returned an invalid session");
       storeSession(refreshed, "TOKEN_REFRESHED");
       return refreshed;
-    } catch {
+    } catch (error) {
+      // Another tab may have rotated the token already — adopt its session
+      // instead of signing this tab out.
+      const persisted = readPersistedSession();
+      if (persisted?.refresh_token && persisted.access_token !== current.access_token) {
+        sessionCache = persisted;
+        scheduleRefresh(persisted);
+        notify("TOKEN_REFRESHED", persisted);
+        return persisted;
+      }
+      if (!isRejectedSession(error)) {
+        console.warn("Engagera session refresh failed; keeping the current session", error);
+        return null;
+      }
       storeSession(null, "SIGNED_OUT");
       return null;
     } finally {
@@ -206,17 +295,16 @@ export const engageraAuth = {
     }
   },
 
-  async signUp(credentials: { email: string; password: string }) {
+  /** Whether the address already belongs to an account. null means it could not be checked. */
+  async isEmailRegistered(email: string): Promise<{ exists: boolean | null; error: Error | null }> {
     try {
-      const raw = await request<Record<string, unknown>>("/auth/signup", {
+      const result = await request<{ exists?: boolean }>("/auth/account-exists", {
         method: "POST",
-        body: JSON.stringify(credentials),
+        body: JSON.stringify({ email }),
       });
-      const session = normalizeSession(raw);
-      if (session) storeSession(session, "SIGNED_IN");
-      return { data: { user: (raw.user as EngageraUser) ?? session?.user ?? null, session }, error: null };
+      return { exists: result?.exists === true, error: null };
     } catch (error) {
-      return { data: { user: null, session: null }, error: error as Error };
+      return { exists: null, error: error as Error };
     }
   },
 

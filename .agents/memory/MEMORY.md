@@ -9,8 +9,10 @@
 - [Chat edge function boot error fix](chat-edge-boot-error.md) — toLocaleString(locale) at module init + static WASM imports cause 503 BOOT_ERROR in Supabase Deno runtime; fix: move date strings inside handler, remove WASM static imports.
 - [Imported artifact workflow wiring](imported-artifact-workflow.md) — an imported Vite artifact may have artifact metadata but no registered managed workflow; use its existing command and actual Vite port.
 - [Reasoning and AfuBot boundary](reasoning-afubot-separation.md) — chat reasoning is private and AfuBot live crawling is an explicit opt-in capability, never an implicit chat dependency.
-- [Private reasoning and crawl contract](private-reasoning-and-crawl-contract.md) — every final text answer, including post-tool answers, uses private reasoning; expose only safe crawl progress and sources.
+- [Private reasoning and crawl contract](private-reasoning-and-crawl-contract.md) — every final text answer, including post-tool answers, uses private reasoning; expose only safe crawl progress and sources; the public API never names a model vendor or provider.
 - [API and platform product boundary](api-platform-boundary.md) — API keys must bypass Supabase JWT gating and never inherit platform memories, settings, documents, or chat history.
+- [AfuChat-only accounts](afuchat-only-accounts.md) — no sign-up anywhere: sign-in calls `/v1/auth/account-exists` and sends unregistered emails to afuchat.com/register; the API's signup route is removed.
+- [Worker-only API surface](worker-only-api-surface.md) — the Cloudflare Worker serves every `/v1/ai/*` route (admin, reviewer, dataset-export included); no Supabase Edge Function is in the request path.
 - [Auto-reasoning two-pass AfuBot pipeline](auto-reasoning-two-pass.md) — engagera-pro/engagera-auto use Pass 1 reasoning to decide if AfuBot is needed; <thinking> stripped from all client output.
 - [SDK agent platform upgrade](sdk-agent-platform.md) — SDK bumped 0.1.5→0.2.0 with agents/memory/workflows resources; Memory_ class exported as MemoryResource to avoid name collision with Memory type.
 - [Inline source favicon injection](inline-source-favicons.md) — inject favicons into paragraph/li text nodes via buildSourceNameMap+processChildrenWithFavicons; processes string children only, leaves React elements untouched.

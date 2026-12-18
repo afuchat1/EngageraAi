@@ -7,7 +7,7 @@
     "declaration": true,
     "declarationMap": true,
     "composite": true,
-    "tsBuildInfoFile": "dist/.tsbuildinfo",
+    "tsBuildInfoFile": ".tsbuildinfo",
     "lib": ["es2022", "dom"],
     "moduleResolution": "node16",
     "module": "node16",

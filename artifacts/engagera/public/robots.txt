@@ -6,7 +6,10 @@ Allow: /
 Disallow: /dashboard
 Disallow: /settings
 Disallow: /usage
+Disallow: /generate
 Disallow: /admin
+Disallow: /forgot-password
+Disallow: /reset-password
 
 # Sitemap
 Sitemap: https://engagera.afuchat.com/sitemap.xml

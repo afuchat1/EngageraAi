@@ -1,4 +1,7 @@
-const PROVIDER_ORDER = ["groq", "nvidia", "openrouter", "cerebras", "cloudflare", "pollinations"];
+// Only providers that can actually answer belong here. Hugging Face is left
+// out: its router exposes no free provider for any model, so a request to it
+// always fails with "not supported by any provider you have enabled".
+const PROVIDER_ORDER = ["openrouter", "groq", "nvidia", "cerebras", "cloudflare", "pollinations"];
 
 const TEXT_MODELS = {
   groq: {
@@ -15,9 +18,14 @@ const TEXT_MODELS = {
     default: "gpt-oss-120b",
   },
   cloudflare: {
-    lite: "@cf/meta/llama-3.2-3b-instruct",
-    default: "@cf/meta/llama-3.2-3b-instruct",
-    vision: "@cf/meta/llama-3.2-11b-vision-instruct",
+    // Workers AI retired the 3B Llama text models; these are the free-plan
+    // equivalents that actually answer today.
+    lite: "@cf/ibm-granite/granite-4.0-h-micro",
+    default: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    // The 11B Llama vision model needs a per-account Meta licence agreement
+    // before it will answer, so the vision slot uses a model that runs on the
+    // free plan as-is.
+    vision: "@cf/qwen/qwen3.8-27b",
   },
   pollinations: {
     lite: "openai-fast",
@@ -39,10 +47,9 @@ const OPENAI_COMPATIBLE = {
   openrouter: {
     url: "https://openrouter.ai/api/v1/chat/completions",
     key: "OPENROUTER_API_KEY",
-    enabled: (env, vision) => {
-      const model = vision ? env.OPENROUTER_FREE_VISION_MODEL : env.OPENROUTER_FREE_MODEL;
-      return typeof model === "string" && model.endsWith(":free");
-    },
+    // The free-model requirement is enforced in modelFor(), which resolves the
+    // per-mode model (vision, lite, default) and rejects anything not `:free`.
+    enabled: () => true,
   },
   cerebras: {
     url: "https://api.cerebras.ai/v1/chat/completions",
@@ -53,8 +60,19 @@ const OPENAI_COMPATIBLE = {
 
 function modelFor(providerId, env, modelAlias, vision) {
   if (providerId === "openrouter") {
-    const model = vision ? env.OPENROUTER_FREE_VISION_MODEL : env.OPENROUTER_FREE_MODEL;
-    return typeof model === "string" && model.endsWith(":free") ? model : null;
+    // Lite answers on the fastest free model; every other mode uses the
+    // stronger default one. Both must stay on the free tier.
+    const liteOverride = typeof env.OPENROUTER_FREE_LITE_MODEL === "string"
+      ? env.OPENROUTER_FREE_LITE_MODEL.trim()
+      : "";
+    const configured = vision
+      ? env.OPENROUTER_FREE_VISION_MODEL
+      : modelAlias === "engagera-lite" && liteOverride
+        ? liteOverride
+        : env.OPENROUTER_FREE_MODEL;
+    return typeof configured === "string" && configured.trim().endsWith(":free")
+      ? configured.trim()
+      : null;
   }
   if (vision) return TEXT_MODELS[providerId]?.vision ?? null;
   return TEXT_MODELS[providerId]?.[modelAlias === "engagera-lite" ? "lite" : "default"] ?? null;
@@ -66,7 +84,9 @@ export function getFreeProviders(env, { vision = false, modelAlias = "engagera-p
     if (id === "cloudflare") {
       if (!env.AI || env.CLOUDFLARE_WORKERS_FREE_PLAN !== "true") continue;
       const model = modelFor(id, env, modelAlias, vision);
-      if (model) providers.push({ id, model, kind: "workers-ai" });
+      // Workers AI models that reason answer with an empty message unless
+      // thinking is turned off, exactly like the hosted providers.
+      if (model) providers.push({ id, model, kind: "workers-ai", reasoningOff: modelAlias !== "engagera-reason" });
       continue;
     }
     if (id === "pollinations") {
@@ -78,7 +98,19 @@ export function getFreeProviders(env, { vision = false, modelAlias = "engagera-p
     const config = OPENAI_COMPATIBLE[id];
     if (!env[config.key] || !config.enabled(env, vision)) continue;
     const model = modelFor(id, env, modelAlias, vision);
-    if (model) providers.push({ id, model, kind: "openai-compatible", url: config.url, apiKey: env[config.key] });
+    if (!model) continue;
+    providers.push({
+      id,
+      model,
+      kind: "openai-compatible",
+      url: config.url,
+      apiKey: env[config.key],
+      // OpenRouter free endpoints and NVIDIA's hosted models think before
+      // answering unless reasoning is turned off, which delays the first
+      // visible token by seconds. Reasoning mode keeps it on; every other mode
+      // answers directly.
+      ...(id === "openrouter" || id === "nvidia" ? { reasoningOff: modelAlias !== "engagera-reason" } : {}),
+    });
   }
   return providers;
 }
@@ -164,6 +196,9 @@ async function fetchCloudflare(env, provider, body) {
     messages: body.messages,
     stream: body.stream,
     max_tokens: body.max_tokens,
+    // Without this a reasoning model spends the whole answer budget thinking
+    // and returns no visible text.
+    ...(provider.reasoningOff ? { chat_template_kwargs: { enable_thinking: false } } : {}),
   });
 
   if (body.stream) {
@@ -191,24 +226,58 @@ async function fetchCloudflare(env, provider, body) {
   });
 }
 
+/**
+ * Pollinations rejects any request that carries a system message with a
+ * misleading 400 "Invalid model or alias", so its instructions are folded into
+ * the first user turn.
+ */
+function foldSystemIntoUser(messages) {
+  const system = messages
+    .filter((message) => message.role === "system" && typeof message.content === "string")
+    .map((message) => message.content.trim())
+    .filter(Boolean)
+    .join("\n\n");
+  if (!system) return messages;
+  const rest = messages.filter((message) => message.role !== "system");
+  const [first, ...others] = rest;
+  if (!first) return [{ role: "user", content: system }];
+  if (typeof first.content !== "string") return [{ role: "user", content: system }, ...rest];
+  return [{ role: "user", content: `${system}\n\n${first.content}` }, ...others];
+}
+
 export async function fetchFreeCompletion(env, provider, messages, { stream, signal, maxTokens = 4096 } = {}) {
+  // Pollinations answers a streaming request with 400 "Invalid model or
+  // alias", so it is always asked for one complete answer; the chat route
+  // turns that answer into the same SSE protocol for the caller.
+  const upstreamStream = stream && provider.id !== "pollinations";
   const body = {
     model: provider.model,
-    messages,
-    stream,
+    messages: provider.id === "pollinations" ? foldSystemIntoUser(messages) : messages,
+    stream: upstreamStream,
     max_tokens: maxTokens,
-    ...(stream ? { stream_options: { include_usage: true } } : {}),
+    // Only OpenRouter accepts stream_options. The Hugging Face router and
+    // Pollinations reject the field outright (Pollinations answers 400
+    // "Invalid model or alias"), which used to take the keyless fallback down.
+    ...(upstreamStream && provider.id === "openrouter" ? { stream_options: { include_usage: true } } : {}),
   };
   if (provider.kind === "workers-ai") return fetchCloudflare(env, provider, body);
 
-  return fetch(provider.url, {
+  const send = (extra = {}) => fetch(provider.url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Accept: stream ? "text/event-stream" : "application/json",
+      Accept: upstreamStream ? "text/event-stream" : "application/json",
       ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, ...extra }),
     signal,
   });
+
+  const response = await send(provider.reasoningOff ? { reasoning: { enabled: false } } : {});
+  if (!provider.reasoningOff || response.status !== 400) return response;
+  // Some free endpoints require reasoning and reject the opt-out. Retry once
+  // without it so a model change cannot take chat down.
+  const detail = await response.clone().text().catch(() => "");
+  if (!/reasoning is mandatory/i.test(detail)) return response;
+  return send();
 }

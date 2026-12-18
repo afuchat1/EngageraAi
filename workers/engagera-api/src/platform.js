@@ -17,7 +17,6 @@ export function corsHeaders(request) {
     "Cache-Control": "no-store",
     "Vary": "Origin",
     "X-Content-Type-Options": "nosniff",
-    "X-Engagera-Worker": "engagera-api",
   });
   const origin = request.headers.get("Origin");
   if (origin) {
@@ -29,7 +28,8 @@ export function corsHeaders(request) {
         host.endsWith(".afuchat.com") ||
         host.endsWith(".engagera.ai") ||
         host.endsWith(".vercel.app") ||
-        host.endsWith(".replit.dev")
+        host.endsWith(".replit.dev") ||
+        host.endsWith(".base44-preview.app")
       ) {
         headers.set("Access-Control-Allow-Origin", origin);
       }
@@ -49,13 +49,15 @@ export function json(request, body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), { status, headers });
 }
 
-function getSupabaseUrl(env) {
+export function getSupabaseUrl(env) {
   return String(env.SUPABASE_URL || "").replace(/\/+$/, "");
 }
 
 function bearerToken(request) {
-  const header = request.headers.get("Authorization") || "";
-  return header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const header = (request.headers.get("Authorization") || "").trim();
+  // The scheme name is case-insensitive (RFC 7235); some clients send "bearer".
+  const match = /^Bearer\s+(\S+)$/i.exec(header);
+  return match ? match[1] : "";
 }
 
 async function readJson(request) {
@@ -69,7 +71,7 @@ async function readJson(request) {
 async function callAuth(env, path, options = {}) {
   const base = getSupabaseUrl(env);
   if (!base || !env.SUPABASE_ANON_KEY) {
-    return new Response(JSON.stringify({ error: "Authentication service is not configured" }), {
+    return new Response(JSON.stringify({ error: "Authentication is temporarily unavailable." }), {
       status: 503,
       headers: { "Content-Type": "application/json" },
     });
@@ -88,14 +90,79 @@ async function callAuth(env, path, options = {}) {
   });
 }
 
+// auth.users is not exposed through PostgREST, so the sign-in screen's
+// "is this email registered?" check reads the Admin API, paging until the
+// exact address appears.
+const ACCOUNT_LOOKUP_PAGE_SIZE = 1000;
+const ACCOUNT_LOOKUP_MAX_PAGES = 10;
+
+async function accountExists(env, email) {
+  for (let page = 1; page <= ACCOUNT_LOOKUP_MAX_PAGES; page++) {
+    const response = await fetch(
+      `${getSupabaseUrl(env)}/auth/v1/admin/users?page=${page}&per_page=${ACCOUNT_LOOKUP_PAGE_SIZE}`,
+      { headers: serviceHeaders(env) },
+    );
+    if (!response.ok) throw new Error(`account lookup failed with ${response.status}`);
+    const payload = await response.json().catch(() => null);
+    const users = Array.isArray(payload?.users) ? payload.users : [];
+    if (users.some((user) => String(user.email || "").trim().toLowerCase() === email)) return true;
+    if (users.length < ACCOUNT_LOOKUP_PAGE_SIZE) return false;
+  }
+  throw new Error("account lookup exceeded its page limit");
+}
+
 async function verifiedUser(request, env) {
   const token = bearerToken(request);
   if (!token) return { response: json(request, { error: "Authentication required" }, 401) };
   const response = await callAuth(env, "user", { token });
-  if (!response.ok) return { response: json(request, { error: "Invalid or expired session" }, 401) };
+  // Only a rejection of the token itself is a bad session. A rate limit or an
+  // auth-service outage must not be reported as an expired session: callers
+  // react to that by signing the user out over a transient failure.
+  if (response.status !== 401 && response.status !== 403 && !response.ok) {
+    console.error("Engagera session check failed", response.status);
+    return {
+      response: json(request, {
+        error: "The authentication service is temporarily unavailable. Please retry.",
+        code: "auth_unavailable",
+      }, 503, { "Retry-After": response.headers.get("Retry-After") || "5" }),
+    };
+  }
+  if (!response.ok) {
+    return { response: json(request, { error: "Invalid or expired session", code: "invalid_session" }, 401) };
+  }
   const user = await response.json().catch(() => null);
-  if (!user?.id) return { response: json(request, { error: "Invalid or expired session" }, 401) };
+  if (!user?.id) {
+    return { response: json(request, { error: "Invalid or expired session", code: "invalid_session" }, 401) };
+  }
   return { user, token };
+}
+
+/**
+ * Requires a verified session belonging to a member of engagera_admins.
+ * Returns { user, token } on success or { response } to short-circuit.
+ */
+export async function requireAdminUser(request, env) {
+  const auth = await requireAuthenticatedUser(request, env);
+  if (auth.response) return auth;
+  try {
+    const headers = serviceHeaders(env);
+    headers.set("Content-Type", "application/json");
+    const result = await fetch(`${getSupabaseUrl(env)}/rest/v1/rpc/engagera_is_admin`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ p_user_id: auth.user.id }),
+    });
+    if (!result.ok) {
+      console.error("Engagera admin check failed", { status: result.status });
+      return { response: json(request, { error: "Admin access check failed" }, 502) };
+    }
+    const isAdmin = await result.json().catch(() => false);
+    if (isAdmin !== true) return { response: json(request, { error: "Admin access required" }, 403) };
+    return auth;
+  } catch (error) {
+    console.error("Engagera admin check error", String(error));
+    return { response: json(request, { error: "Admin service is unavailable" }, 503) };
+  }
 }
 
 export async function requireAuthenticatedUser(request, env) {
@@ -126,22 +193,20 @@ export async function handleAuthRoute(request, env, pathname) {
   const body = bodyResult?.value ?? {};
   const token = bearerToken(request);
 
-  if (pathname === "/v1/auth/signup" && request.method === "POST") {
-    const email = typeof body.email === "string" ? body.email.trim() : "";
-    const password = typeof body.password === "string" ? body.password : "";
-    if (!email || password.length < 8) {
-      return json(request, { error: "A valid email and password of at least 8 characters are required" }, 400);
+  // Accounts are created on the AfuChat platform only. This route lets the
+  // sign-in screen tell an unregistered visitor to register there first; it
+  // never creates a user.
+  if (pathname === "/v1/auth/account-exists" && request.method === "POST") {
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return json(request, { error: "A valid email address is required" }, 400);
     }
-    const authBody = {
-      email,
-      password,
-      ...(body.data && typeof body.data === "object" ? { data: body.data } : {}),
-    };
-    const result = await callAuth(env, `signup?redirect_to=${encodeURIComponent(PRODUCT_ORIGIN)}`, {
-      method: "POST",
-      body: authBody,
-    });
-    return forwardAuthResult(request, result);
+    try {
+      return json(request, { exists: await accountExists(env, email) });
+    } catch (error) {
+      console.error("Engagera account lookup failed", String(error));
+      return json(request, { error: "Could not check that email right now. Please try again." }, 503);
+    }
   }
 
   if (pathname === "/v1/auth/login" && request.method === "POST") {
@@ -236,7 +301,7 @@ export async function handleAuthRoute(request, env, pathname) {
   return json(request, { error: "Not found" }, 404);
 }
 
-function serviceHeaders(env, prefer) {
+export function serviceHeaders(env, prefer) {
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
   if (!key) throw new Error("SUPABASE_SERVICE_ROLE_KEY is not configured");
   const headers = new Headers({
@@ -270,6 +335,15 @@ export async function dbRequest(env, path, options = {}) {
   return { response, data };
 }
 
+/** Exact row count for a filter, read from PostgREST's Content-Range header. */
+export async function dbCount(env, table, query) {
+  const result = await dbRequest(env, `${table}?${query}&select=id&limit=1`, { prefer: "count=exact" });
+  const range = result.response.headers.get("Content-Range") || "";
+  const total = Number(range.split("/")[1]);
+  if (!result.response.ok) return null;
+  return Number.isFinite(total) ? total : (Array.isArray(result.data) ? result.data.length : 0);
+}
+
 async function scopedQuery(request, env, userId, table, query, options = {}) {
   try {
     const result = await dbRequest(env, `${table}?${query}`, options);
@@ -287,7 +361,7 @@ async function scopedQuery(request, env, userId, table, query, options = {}) {
       table,
       error: String(error),
     });
-    return json(request, { error: "Engagera data service is not configured" }, 503);
+    return json(request, { error: "Engagera data service is temporarily unavailable." }, 503);
   }
 }
 
@@ -299,7 +373,29 @@ function validGuestId(value) {
   return typeof value === "string" && value.length >= 10 && value.length <= 128 && /^[a-zA-Z0-9_-]+$/.test(value);
 }
 
-async function authForData(request, env, { allowGuest = false } = {}) {
+// Data an API key may reach: its own usage accounting and the keys it manages.
+// Every other data route is platform frontend data (chat history, memories,
+// documents, settings, dashboard) and stays session-only.
+const API_KEY_DATA_ROUTES = new Set(["usage", "developer"]);
+
+async function authForData(request, env, { allowGuest = false, allowApiKey = false } = {}) {
+  // An API key is a developer credential for the API, not a platform session:
+  // it never sees or writes the platform frontend's own data.
+  if (request.headers.get("X-Engagera-API-Key")?.trim()) {
+    const auth = await authenticateChatRequest(request, env);
+    if (auth.response) return { response: auth.response };
+    if (auth.principal?.type === "api_key") {
+      if (!allowApiKey) {
+        return {
+          response: json(request, {
+            error: "This endpoint is available to signed-in platform accounts only.",
+            code: "platform_session_required",
+          }, 403),
+        };
+      }
+      return { user: { id: auth.principal.userId }, apiKeyId: auth.principal.apiKeyId };
+    }
+  }
   const token = bearerToken(request);
   if (token) {
     const auth = await verifiedUser(request, env);
@@ -311,7 +407,12 @@ async function authForData(request, env, { allowGuest = false } = {}) {
 }
 
 export async function authenticateChatRequest(request, env) {
-  const apiKey = request.headers.get("X-Engagera-API-Key")?.trim();
+  const token = bearerToken(request);
+  // The pre-migration chat function also read the key from the Authorization
+  // header, so older SDK builds and hand-written curl examples send
+  // `Authorization: Bearer eng_…`. Without this they were told their session
+  // had expired, which no refresh could fix.
+  const apiKey = request.headers.get("X-Engagera-API-Key")?.trim() || (token.startsWith("eng_") ? token : "");
   if (apiKey) {
     if (!apiKey.startsWith("eng_") || apiKey.length > 160) {
       return { response: json(request, { error: "Invalid API key", code: "invalid_api_key" }, 401) };
@@ -329,7 +430,6 @@ export async function authenticateChatRequest(request, env) {
     return { principal: { type: "api_key", userId: key.user_id, apiKeyId: key.id } };
   }
 
-  const token = bearerToken(request);
   if (token) {
     const auth = await verifiedUser(request, env);
     if (auth.response) return { response: auth.response };
@@ -416,12 +516,14 @@ async function handleConversation(request, env, user, guestId, pathParts, url) {
       }
       const row = created.data[0];
       if (validMessages.length) {
+        // PostgREST bulk inserts (PGRST102) require every row to carry the same
+        // keys, so token_count and metadata are always present.
         const persisted = validMessages.map((message) => ({
           conversation_id: row.id,
           role: message.role,
           content: message.content,
-          ...(Number.isFinite(message.token_count) ? { token_count: message.token_count } : {}),
-          ...(message.metadata && typeof message.metadata === "object" ? { metadata: message.metadata } : {}),
+          token_count: Number.isFinite(message.token_count) ? message.token_count : 0,
+          metadata: message.metadata && typeof message.metadata === "object" ? message.metadata : null,
         }));
         const saved = await dbRequest(env, "engagera_messages", {
           method: "POST",
@@ -540,7 +642,7 @@ async function handleDocuments(request, env, userId, pathParts) {
       if (!result.ok) return json(request, { error: "Document search failed" }, 502);
       return json(request, { results: await result.json() });
     } catch {
-      return json(request, { error: "Document search is not configured" }, 503);
+      return json(request, { error: "Document search is temporarily unavailable." }, 503);
     }
   }
 
@@ -778,7 +880,10 @@ export async function handleDataRoute(request, env, pathname, url) {
   const route = parts[1] || "";
   let auth;
   try {
-    auth = await authForData(request, env, { allowGuest: route === "conversations" });
+    auth = await authForData(request, env, {
+      allowGuest: route === "conversations",
+      allowApiKey: API_KEY_DATA_ROUTES.has(route),
+    });
   } catch (error) {
     console.error("Engagera authentication check failed", String(error));
     return json(request, { error: "Authentication service is unavailable" }, 503);
@@ -796,6 +901,7 @@ export async function handleDataRoute(request, env, pathname, url) {
     return json(request, { profile: user.user_metadata || {}, user });
   }
   if (route === "account" && rest[0] === "profile" && ["PATCH", "PUT"].includes(request.method)) {
+    if (!auth.token) return json(request, { error: "A signed-in session is required to update the profile" }, 403);
     const parsed = await readRequestBody(request, 20_000);
     if (parsed.error) return json(request, { error: parsed.error }, 400);
     return forwardAuthResult(request, await callAuth(env, "user", {
@@ -839,41 +945,4 @@ export async function handleDataRoute(request, env, pathname, url) {
     });
   }
   return json(request, { error: "Not found" }, 404);
-}
-
-export async function proxyInternalFunction(request, env, functionName, pathname, query = "") {
-  const base = getSupabaseUrl(env);
-  if (!base || !env.SUPABASE_ANON_KEY) {
-    return json(request, { error: "Engagera service is not configured" }, 503);
-  }
-  const target = new URL(`/functions/v1/${functionName}${pathname}${query}`, base);
-  const headers = new Headers({
-    apikey: env.SUPABASE_ANON_KEY,
-    "X-Engagera-Worker": "engagera-api",
-  });
-  for (const name of ["Authorization", "Content-Type", "X-Guest-Session-Id", "X-Engagera-API-Key"]) {
-    const value = request.headers.get(name);
-    if (value) headers.set(name, value);
-  }
-  try {
-    const response = await fetch(target.toString(), {
-      method: request.method,
-      headers,
-      body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
-      redirect: "manual",
-    });
-    const out = corsHeaders(request);
-    for (const name of ["Content-Type", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining"]) {
-      const value = response.headers.get(name);
-      if (value) out.set(name, value);
-    }
-    return new Response(response.body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: out,
-    });
-  } catch (error) {
-    console.error("Internal Engagera function failed", { functionName, error: String(error) });
-    return json(request, { error: "Engagera service is temporarily unavailable" }, 502);
-  }
 }

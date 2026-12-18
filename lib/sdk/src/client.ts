@@ -7,11 +7,10 @@ import { Chat } from "./resources/chat.js";
 import { AfuBot } from "./resources/afubot.js";
 import { Agents } from "./resources/agents.js";
 import { Memory_ as MemoryResource } from "./resources/memory.js";
-import { Workflows } from "./resources/workflows.js";
 import type { EngageraClientOptions } from "./types.js";
 
 /**
- * The Engagera AI Platform client. Create one instance per application.
+ * The Engagera client. Create one instance per application.
  *
  * @example
  * ```ts
@@ -34,15 +33,6 @@ import type { EngageraClientOptions } from "./types.js";
  *
  * // Manage memory
  * await client.memory.add({ content: "User prefers TypeScript", type: "user" });
- *
- * // Build a multi-agent workflow
- * const wf = await client.workflows.create({
- *   name: "Content Pipeline",
- *   steps: [
- *     { name: "Research", agentId: "research", prompt: "Find top AI topics this week" },
- *     { name: "Write", agentId: "writing", prompt: "Write an article", dependsOn: ["Research"] },
- *   ],
- * });
  * ```
  */
 export class Engagera {
@@ -67,17 +57,11 @@ export class Engagera {
    */
   readonly memory: MemoryResource;
 
-  /**
-   * Workflow Engine — build and run multi-agent pipelines.
-   */
-  readonly workflows: Workflows;
-
   constructor(options: EngageraClientOptions) {
     const http = new HttpClient(options);
     this.afubot = new AfuBot(http);
     this.chat = new Chat(http);
     this.agents = new Agents(http);
     this.memory = new MemoryResource(http);
-    this.workflows = new Workflows(http);
   }
 }

@@ -1,0 +1,36 @@
+# Cloudflare Worker deployment for the Engagera API.
+#
+# Deploy from this directory:  npx wrangler@4 deploy
+# Secrets are set out of band (`wrangler secret put <NAME>`) and are preserved
+# across deploys; only non-secret vars belong here.
+#
+# The production route `api.afuchat.com/v1/ai/*` is configured on the zone and
+# points at this script. Nothing outside `/v1/ai/*` is captured.
+name = "engagera-api-v2"
+main = "src/index.js"
+compatibility_date = "2026-10-05"
+
+[vars]
+PRODUCT_NAME = "Engagera"
+SUPABASE_URL = "https://rhnsjqqtdzlkvqazfcbg.supabase.co"
+
+# OpenRouter free models (OPENROUTER_API_KEY is a secret; these ids must end in ":free").
+# The default model answers with reasoning turned off (about 1s to first token
+# instead of several seconds of hidden thinking); the lite model is the fastest
+# free endpoint for quick answers.
+OPENROUTER_FREE_MODEL = "~z-ai/glm-latest:free"
+OPENROUTER_FREE_LITE_MODEL = "nvidia/nemotron-3.5-lightning:free"
+OPENROUTER_FREE_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free"
+
+# Free-tier confirmations. Each one only lets a provider into the fallback chain
+# when its key is also present, so no provider is ever reached on a paid plan.
+GROQ_FREE_TIER_ONLY = "true"
+CEREBRAS_FREE_TRIAL_ONLY = "true"
+
+# This account runs Workers AI on the Workers Free plan; the provider is also
+# skipped entirely without the `AI` binding below.
+CLOUDFLARE_WORKERS_FREE_PLAN = "true"
+
+# Workers AI fallback provider (free plan only).
+[ai]
+binding = "AI"

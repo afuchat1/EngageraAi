@@ -14,10 +14,7 @@ export default function AdminStorage() {
 
   const handleDownload = (storagePath: string) => {
     download.mutate(storagePath, {
-      onSuccess: (res) => {
-        window.open(res.url, "_blank", "noopener,noreferrer");
-      },
-      onError: () => alert("Failed to generate download link.", "error"),
+      onError: () => alert("Failed to download the dataset file.", "error"),
     });
   };
 
@@ -27,7 +24,7 @@ export default function AdminStorage() {
 
       <h2 className="text-base font-semibold tracking-tight mb-2">Dataset Storage</h2>
       <p className="text-xs text-white/40 mb-5">
-        Exported JSONL snapshots from the private <code className="font-mono">datasets</code> Supabase Storage bucket.
+        Exported JSONL snapshots from the private <code className="font-mono">datasets</code> storage bucket.
         Each version is immutable and never overwritten.
       </p>
 

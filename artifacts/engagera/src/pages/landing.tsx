@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useLocation } from "wouter";
-import { Menu, Plus, Send, Trash2, Image as ImageIcon, ChevronDown, MessageSquare, Search, UserCircle } from "lucide-react";
+import {
+  Menu, Plus, Trash2, Image as ImageIcon, MessageSquare, Search,
+  UserCircle, ArrowUp, Loader2, Sparkles,
+} from "lucide-react";
 import { logoSrc } from "@/lib/assets";
 import {
   useListConversations,
@@ -13,8 +16,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { MessageContent, Source } from "@/components/MessageContent";
 import { WebCrawlIndicator } from "@/components/WebCrawlIndicator";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
-import { detectModel, MODEL_LABELS, EngageraModel } from "@/lib/autoModel";
+import { detectModel } from "@/lib/autoModel";
 import PublicLayout from "@/components/layout/PublicLayout";
+import { useSEO } from "@/hooks/useSEO";
 
 interface DisplayMessage {
   role: "user" | "assistant";
@@ -27,32 +31,77 @@ interface DisplayMessage {
   searchStatus?: string; // live search progress message shown while tools are running
 }
 
-// ── Agent definitions for the selector ──────────────────────────────────────
-const AGENTS = [
-  { id: "assistant", label: "Assistant",   icon: "✦", description: "General AI conversation" },
-  { id: "research",  label: "Research",    icon: "🔍", description: "Deep web research & analysis" },
-  { id: "coding",    label: "Coding",      icon: "⌨", description: "Write, debug & review code" },
-  { id: "writing",   label: "Writing",     icon: "✍", description: "Articles, emails & content" },
-  { id: "planner",   label: "Planner",     icon: "📋", description: "Goals into actionable plans" },
-  { id: "data",      label: "Data",        icon: "📊", description: "Analyze data & find insights" },
-  { id: "document",  label: "Document",    icon: "📄", description: "Read, summarize & extract docs" },
-  { id: "automation",label: "Automation",  icon: "⚡", description: "Workflows & process automation" },
-] as const;
-type AgentId = (typeof AGENTS)[number]["id"];
+// Starting points, not modes — the platform decides what each request needs.
+const SUGGESTIONS = [
+  { label: "Explain something clearly", prompt: "Explain how vaccines train the immune system, in simple terms." },
+  { label: "Write or rewrite", prompt: "Write a polite follow-up email after a meeting that ran long." },
+  { label: "Debug my code", prompt: "Why does my React effect run twice, and how do I fix it?" },
+  { label: "Make an image", prompt: "Create a minimal logo for a small coffee roastery." },
+];
+
+function autoGrow(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, 208)}px`;
+}
+
+interface ComposerProps {
+  input: string;
+  onChange: (value: string) => void;
+  onSend: () => void;
+  onKeyDown: (e: React.KeyboardEvent) => void;
+  isLoading: boolean;
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  placeholder: string;
+}
+
+function Composer({ input, onChange, onSend, onKeyDown, isLoading, textareaRef, placeholder }: ComposerProps) {
+  return (
+    <div className="relative rounded-[26px] border border-white/[0.18] bg-[#0a0a0a] focus-within:border-white/40 transition-colors shadow-[0_18px_60px_-20px_rgba(0,0,0,0.95)]">
+      <textarea
+        ref={textareaRef}
+        value={input}
+        onChange={(e) => { onChange(e.target.value); autoGrow(e.currentTarget); }}
+        onKeyDown={onKeyDown}
+        onInput={(e) => autoGrow(e.currentTarget)}
+        rows={1}
+        aria-label="Message Engagera"
+        placeholder={placeholder}
+        className="w-full bg-transparent outline-none resize-none px-5 pt-4 pb-1 text-[15px] font-medium leading-relaxed text-white placeholder:text-white/45 max-h-52 min-h-[46px] scrollbar-thin"
+      />
+      <div className="flex items-center justify-between gap-3 pl-5 pr-2.5 pb-2.5">
+        <p className="text-[11.5px] font-medium text-white/55 truncate">
+          Engagera picks the right capability for your request
+        </p>
+        <button
+          onClick={onSend}
+          disabled={!input.trim() || isLoading}
+          aria-label="Send message"
+          className="shrink-0 h-9 px-4 rounded-full bg-white text-black text-[13px] font-bold inline-flex items-center gap-1.5 hover:bg-white/90 disabled:opacity-25 disabled:cursor-not-allowed transition-all"
+        >
+          {isLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowUp className="w-3.5 h-3.5" />}
+          <span className="hidden sm:inline">{isLoading ? "Working" : "Send"}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function Landing() {
+  useSEO({
+    title: "Engagera — AI Chat, Research & Developer API | AfuAI",
+    description:
+      "Chat with Engagera, the AI assistant built and trained by AfuAI at AfuChat Technologies Limited: live web research, document writing, code and image generation, plus a developer REST API.",
+    path: "/",
+  });
   const { user, displayName } = useAuth();
   const [location, setLocation] = useLocation();
   const [conversationId, setConversationId] = useState<number | undefined>();
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [input, setInput] = useState("");
-  const [autoModel, setAutoModel] = useState<EngageraModel>("engagera-pro");
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [selectedAgent, setSelectedAgent] = useState<AgentId>("assistant");
-  const [showAgentMenu, setShowAgentMenu] = useState(false);
-  const agentMenuRef = useRef<HTMLDivElement>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLTextAreaElement>(null);
@@ -64,20 +113,11 @@ export default function Landing() {
     if (!draft) return;
     setInput(draft);
     sessionStorage.removeItem(AUTH_DRAFT_KEY);
-    requestAnimationFrame(() => chatInputRef.current?.focus());
+    requestAnimationFrame(() => {
+      autoGrow(chatInputRef.current);
+      chatInputRef.current?.focus();
+    });
   }, [user]);
-
-  // Close agent menu on outside click
-  useEffect(() => {
-    if (!showAgentMenu) return;
-    const handler = (e: MouseEvent) => {
-      if (agentMenuRef.current && !agentMenuRef.current.contains(e.target as Node)) {
-        setShowAgentMenu(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [showAgentMenu]);
 
   // Real tokens arrive over the wire in genuine SSE frames (verified against
   // the edge function), but fast providers (e.g. Groq) can deliver an entire
@@ -105,13 +145,13 @@ export default function Landing() {
     const step = () => {
       const pending = pendingCharsRef.current;
       if (pending.length > 0) {
-        // Reveal at a steady typewriter-ish pace (a few characters per
-        // frame) regardless of how the network delivered them. Fast
-        // providers (e.g. Groq) can flush an entire reply within ~20ms —
-        // without this cap the whole backlog would drain in a couple of
-        // frames and look like it "just appeared". Very long replies still
-        // scale up slightly so they don't trail the done event for too long.
-        const take = Math.min(pending.length, Math.max(3, Math.ceil(pending.length / 80)));
+        // Reveal at a steady typewriter-ish pace (twelve characters per
+        // frame — 4x the old rate) regardless of how the network delivered
+        // them. Fast providers (e.g. Groq) can flush an entire reply within
+        // ~20ms — without this cap the whole backlog would drain in a couple
+        // of frames and look like it "just appeared". Long replies scale up
+        // so they never trail the done event.
+        const take = Math.min(pending.length, Math.max(12, Math.ceil(pending.length / 20)));
         const chunk = pending.slice(0, take);
         pendingCharsRef.current = pending.slice(take);
         setMessages((prev) => {
@@ -166,14 +206,6 @@ export default function Landing() {
     }
   }, [historyMessages, conversationId]);
 
-  useEffect(() => {
-    if (input.trim().length > 2) {
-      setAutoModel(detectModel(input.trim()));
-    } else {
-      setAutoModel("engagera-pro");
-    }
-  }, [input]);
-
   const handleSend = useCallback(async () => {
     if (!input.trim() || isLoading) return;
     if (!user) {
@@ -193,7 +225,10 @@ export default function Landing() {
     const newMessages = [...messages, userMsg];
     setMessages(newMessages);
     setInput("");
-    chatInputRef.current?.focus();
+    if (chatInputRef.current) {
+      chatInputRef.current.style.height = "auto";
+      chatInputRef.current.focus();
+    }
 
     const apiMessages: ChatMessage[] = newMessages.map(m => ({ role: m.role, content: m.content }));
     setIsLoading(true);
@@ -223,7 +258,6 @@ export default function Landing() {
           conversationId,
           stream: true,
           useAfuBot: true,
-          agent: selectedAgent !== "assistant" ? selectedAgent : undefined,
         },
         {
           onToken: (chunk) => {
@@ -248,6 +282,17 @@ export default function Landing() {
             }
             pendingCharsRef.current += chunk;
           },
+          onReplace: (content) => {
+            // The provider stalled mid-answer and the finished reply arrived
+            // in full; drop the buffered partial text and show it whole.
+            pendingCharsRef.current = "";
+            setMessages((prev) => {
+              if (!prev[assistantIndex]) return prev;
+              const next = [...prev];
+              next[assistantIndex] = { ...next[assistantIndex], content };
+              return next;
+            });
+          },
           onSearchStatus: (message) => {
             if (assistantIndex === -1) return;
             setMessages((prev) => {
@@ -270,14 +315,18 @@ export default function Landing() {
             });
           },
           onDone: (doneEvt) => {
-            const rawSources = doneEvt.crawledSources?.length ? doneEvt.crawledSources : doneEvt.searchInfo?.sources;
+            // The API reports the pages the finished answer actually used; an
+            // empty list means it used none, so the earlier cards are cleared.
+            const rawSources = Array.isArray(doneEvt.crawledSources)
+              ? doneEvt.crawledSources
+              : doneEvt.searchInfo?.sources;
             setMessages((prev) => {
               const next = [...prev];
               if (!next[assistantIndex]) return prev;
               next[assistantIndex] = {
                 ...next[assistantIndex],
                 streaming: false,
-                sources: rawSources?.length ? (rawSources as Source[]) : next[assistantIndex].sources,
+                sources: Array.isArray(rawSources) ? (rawSources as Source[]) : next[assistantIndex].sources,
                 crawledUrls: doneEvt.crawledUrls ?? next[assistantIndex].crawledUrls,
                 timeInfo: doneEvt.timeInfo ?? next[assistantIndex].timeInfo,
               };
@@ -342,6 +391,10 @@ export default function Landing() {
     setInput("");
     setHistoryQuery("");
     if (isMobileSidebarOpen) setIsMobileSidebarOpen(false);
+    requestAnimationFrame(() => {
+      if (chatInputRef.current) chatInputRef.current.style.height = "auto";
+      chatInputRef.current?.focus();
+    });
   };
 
   const loadConversation = (id: number) => {
@@ -359,63 +412,72 @@ export default function Landing() {
     });
   };
 
+  const useSuggestion = (prompt: string) => {
+    setInput(prompt);
+    requestAnimationFrame(() => {
+      autoGrow(chatInputRef.current);
+      chatInputRef.current?.focus();
+    });
+  };
+
   const SidebarContent = () => (
-    <div className="flex flex-col h-full bg-[#080808] w-full">
-      {/* Brand */}
-      <div className="flex items-center gap-2.5 px-4 pt-5 pb-3">
-        <img src={logoSrc} alt="Engagera" className="w-6 h-6 rounded-md shrink-0" />
-        <span className="font-bold text-sm tracking-tight">Engagera</span>
-      </div>
+    <div className="flex flex-col h-full bg-[#060606] w-full">
       <div className="p-3">
         <button
           onClick={handleNewChat}
-          className="w-full flex items-center gap-2 px-4 py-2.5 bg-white/[0.07] hover:bg-white/[0.12] transition-colors text-sm font-medium rounded-xl"
+          className="w-full flex items-center gap-2 px-4 py-2.5 bg-white text-black text-[13.5px] font-bold rounded-xl hover:bg-white/90 transition-colors"
         >
           <Plus className="w-4 h-4" />
-          New Chat
+          New chat
         </button>
       </div>
-      <div className="px-3 pb-3">
-        <div className="flex items-center gap-2 px-3 h-9 rounded-xl border border-white/[0.10] bg-white/[0.03]">
-          <Search className="w-3.5 h-3.5 shrink-0 text-white/35" />
+      <div className="px-3 pb-2">
+        <div className="flex items-center gap-2 px-3 h-10 rounded-xl border border-white/[0.16] bg-white/[0.06] focus-within:border-white/40 transition-colors">
+          <Search className="w-4 h-4 shrink-0 text-white/60" />
           <input
             value={historyQuery}
             onChange={(event) => setHistoryQuery(event.target.value)}
             placeholder="Search chats"
             aria-label="Search chats"
-            className="w-full bg-transparent outline-none text-xs text-white placeholder:text-white/30"
+            className="w-full bg-transparent outline-none text-[13px] font-medium text-white placeholder:text-white/50"
           />
         </div>
       </div>
+      <p className="px-5 pt-3 pb-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-white/60">
+        History
+      </p>
       <div className="flex-1 overflow-y-auto scrollbar-thin px-2 pb-2 space-y-0.5">
         {filteredChatConversations.length === 0 ? (
-          <div className="p-4 text-center text-white/30 text-sm">
-            {historyQuery ? "No matching chats." : "No conversations yet."}
+          <div className="p-4 text-center text-white/55 text-[12.5px] font-medium">
+            {historyQuery ? "No matching chats." : "Nothing here yet."}
           </div>
         ) : (
           filteredChatConversations.map((conv) => (
             <div
               key={conv.id}
               onClick={() => loadConversation(conv.id)}
-              className={`flex items-center justify-between px-3 py-2.5 cursor-pointer text-sm transition-colors rounded-xl ${
-                conversationId === conv.id ? "bg-white/[0.09]" : "hover:bg-white/[0.05]"
+              className={`group flex items-center justify-between gap-2 pl-3 pr-2 py-2.5 cursor-pointer text-sm transition-colors rounded-xl ${
+                conversationId === conv.id
+                  ? "bg-white/[0.14] text-white"
+                  : "text-white/80 hover:bg-white/[0.08] hover:text-white"
               }`}
             >
               <div className="flex items-center gap-2.5 overflow-hidden">
-                <MessageSquare className="w-3.5 h-3.5 shrink-0 text-white/30" />
-                <span className="truncate text-sm text-white/70">{conv.title || "New Conversation"}</span>
+                <MessageSquare className="w-4 h-4 shrink-0 text-white/55" />
+                <span className="truncate text-[13.5px] font-semibold">{conv.title || "New Conversation"}</span>
               </div>
               <button
                 onClick={(e) => handleDeleteConversation(conv.id, e)}
-                className="text-white/20 hover:text-white/50 shrink-0 ml-2 transition-colors"
+                aria-label={`Delete ${conv.title || "conversation"}`}
+                className="text-white/45 hover:text-white shrink-0 p-1 rounded-md opacity-60 group-hover:opacity-100 focus:opacity-100 transition-all"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-4 h-4" />
               </button>
             </div>
           ))
         )}
       </div>
-      <div className="shrink-0 border-t border-white/[0.08] p-2">
+      <div className="shrink-0 border-t border-white/[0.06] p-2">
         <button
           onClick={() => {
             setIsMobileSidebarOpen(false);
@@ -425,72 +487,124 @@ export default function Landing() {
           className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left transition-colors ${
             location === "/settings"
               ? "bg-white text-black"
-              : "text-white/65 hover:text-white hover:bg-white/[0.07]"
+              : "text-white/80 hover:text-white hover:bg-white/[0.08]"
           }`}
         >
-          <UserCircle className="w-4 h-4 shrink-0" />
-          <span className="truncate text-sm font-medium">{displayName ?? user?.email ?? "Profile"}</span>
+          <UserCircle className="w-[18px] h-[18px] shrink-0" />
+          <span className="truncate text-[13.5px] font-semibold">{displayName ?? user?.email ?? "Profile"}</span>
         </button>
       </div>
     </div>
   );
 
+  const hasMessages = messages.length > 0 || isLoading;
+
   return (
     <PublicLayout>
       <div className="flex h-full w-full overflow-hidden">
 
-        {/* Desktop Sidebar — auth users only */}
+        {/* Desktop sidebar — signed-in users only */}
         {user && (
-          <div className="hidden md:block w-64 shrink-0 h-full">
+          <div className="hidden md:block w-[248px] shrink-0 h-full border-r border-white/[0.06]">
             <SidebarContent />
           </div>
         )}
 
-        {/* Chat Area */}
+        {/* Chat column */}
         <div className="flex-1 flex flex-col h-full min-w-0 bg-black overflow-hidden">
 
-          {/* Top bar — mobile sidebar trigger only */}
+          {/* Mobile bar */}
           {user && (
-            <div className="shrink-0 flex items-center px-3 py-2 bg-black">
+            <div className="md:hidden shrink-0 flex items-center justify-between gap-2 px-3 py-1.5">
               <Sheet open={isMobileSidebarOpen} onOpenChange={setIsMobileSidebarOpen}>
                 <SheetTrigger asChild>
-                  <button className="md:hidden p-2 rounded-xl text-white/40 hover:text-white hover:bg-white/[0.07] transition-colors">
+                  <button
+                    aria-label="Open history"
+                    className="flex items-center gap-1.5 px-3.5 h-9 rounded-full border border-white/[0.18] bg-white/[0.06] text-[12.5px] font-semibold text-white/85 hover:text-white hover:bg-white/[0.12] transition-colors"
+                  >
                     <Menu className="w-4 h-4" />
+                    History
                   </button>
                 </SheetTrigger>
-                <SheetContent side="left" className="p-0 bg-[#080808] border-0 w-72 rounded-none sm:max-w-none">
+                <SheetContent side="left" className="p-0 bg-[#060606] border-0 w-[280px] rounded-none sm:max-w-none">
                   <SidebarContent />
                 </SheetContent>
               </Sheet>
+              <button
+                onClick={handleNewChat}
+                aria-label="New chat"
+                className="flex items-center gap-1.5 px-3.5 h-9 rounded-full border border-white/[0.18] bg-white/[0.06] text-[12.5px] font-semibold text-white/85 hover:text-white hover:bg-white/[0.12] transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                New
+              </button>
             </div>
           )}
 
-          {/* Messages area */}
+          {/* Conversation / empty state */}
           <div className="flex-1 overflow-y-auto scrollbar-thin">
-            {messages.length === 0 && !isLoading ? (
-              <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto px-4">
-                <div className="w-14 h-14 rounded-2xl border border-white/15 flex items-center justify-center mb-5">
-                  <MessageSquare className="w-6 h-6 text-white/35" />
-                </div>
-                <h2 className="text-2xl font-semibold mb-2 tracking-tight">How can I help you today?</h2>
-                <p className="text-white/45 text-sm leading-relaxed mb-7">
-                  Engagera gives you access to advanced AI models with live web search, image generation, code, and more.
-                </p>
-                {!user && (
-                  <div className="text-xs text-white/35 px-4 py-2 border border-white/10 rounded-full bg-white/[0.03]">
-                    Sign in to send messages and save your conversations
+            {!hasMessages ? (
+              <div className="min-h-full flex flex-col justify-center px-4 py-10">
+                <div className="w-full max-w-2xl mx-auto">
+                  <div className="flex items-center gap-3 mb-7">
+                    <div className="relative">
+                      <div className="absolute inset-0 blur-xl bg-white/10 rounded-full" />
+                      <img src={logoSrc} alt="" className="relative w-10 h-10 rounded-xl" />
+                    </div>
+                    <div>
+                      <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+                        {user ? `Hi ${displayName ?? "there"}` : "How can I help you today?"}
+                      </h1>
+                      <p className="text-[13.5px] font-medium text-white/65 mt-0.5">
+                        Ask anything — answers, research, code, images. No modes to pick.
+                      </p>
+                    </div>
                   </div>
-                )}
+
+                  <Composer
+                    input={input}
+                    onChange={setInput}
+                    onSend={handleSend}
+                    onKeyDown={handleKeyDown}
+                    isLoading={isLoading}
+                    textareaRef={chatInputRef}
+                    placeholder="Ask anything…"
+                  />
+
+                  <div className="grid grid-cols-2 gap-2 mt-4">
+                    {SUGGESTIONS.map((s) => (
+                      <button
+                        key={s.label}
+                        onClick={() => useSuggestion(s.prompt)}
+                        className="group flex items-start gap-2 px-3.5 py-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/[0.14] text-left transition-colors"
+                      >
+                        <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-white/50 group-hover:text-white/80 transition-colors" />
+                        <span className="text-[12.5px] font-medium text-white/80 group-hover:text-white leading-snug transition-colors">
+                          {s.label}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {!user && (
+                    <p className="text-[12px] font-medium text-white/60 mt-5">
+                      Sign in to send messages and keep your conversations.
+                    </p>
+                  )}
+                </div>
               </div>
             ) : (
-              <div className="max-w-3xl mx-auto space-y-6 px-4 md:px-8 py-6">
+              <div className="max-w-3xl mx-auto px-4 md:px-8 py-6 space-y-7">
                 {messages.map((msg, idx) => (
                   <div key={idx} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
+                    {msg.role === "assistant" && (
+                      <img src={logoSrc} alt="" className="w-6 h-6 rounded-md shrink-0 mt-1 mr-3 opacity-70" />
+                    )}
                     <div
-                      className={`max-w-[88%] break-words ${
+                      className={`min-w-0 break-words ${
                         msg.role === "user"
-                          ? "bg-white text-black px-4 py-3 rounded-2xl rounded-br-sm text-[0.875rem] leading-relaxed"
-                          : "text-white w-full"
+                          ? "max-w-[85%] text-right text-white text-[0.9rem] font-medium leading-relaxed"
+                          : "flex-1 text-white"
                       }`}
                     >
                       {msg.role === "assistant" ? (
@@ -540,13 +654,12 @@ export default function Landing() {
                     streaming text starts arriving, the growing message itself is the indicator. */}
                 {isLoading && messages[messages.length - 1]?.role !== "assistant" && (
                   <div className="flex justify-start">
-                    <div className="text-white w-full max-w-[88%] break-words">
-                      <div className="flex items-center gap-2.5 py-2">
-                        <span className="relative flex items-center justify-center w-3.5 h-3.5 shrink-0">
-                          <span className="thinking-orb-ring absolute inset-0 rounded-full border border-white/40" />
-                          <span className="thinking-orb-core absolute inset-[3px] rounded-full bg-white" />
-                        </span>
-                      </div>
+                    <img src={logoSrc} alt="" className="w-6 h-6 rounded-md shrink-0 mt-1 mr-3 opacity-70" />
+                    <div className="flex items-center gap-2.5 py-2">
+                      <span className="relative flex items-center justify-center w-3.5 h-3.5 shrink-0">
+                        <span className="thinking-orb-ring absolute inset-0 rounded-full border border-white/40" />
+                        <span className="thinking-orb-core absolute inset-[3px] rounded-full bg-white" />
+                      </span>
                     </div>
                   </div>
                 )}
@@ -556,78 +669,27 @@ export default function Landing() {
             )}
           </div>
 
-          {/* Input footer */}
-          <div className="shrink-0 p-3 md:p-4 bg-black">
-            <div className="max-w-3xl mx-auto space-y-2">
-              {/* Agent selector */}
-              <div className="relative" ref={agentMenuRef}>
-                <button
-                  onClick={() => setShowAgentMenu(v => !v)}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.10] border border-white/[0.08] hover:border-white/[0.16] transition-all text-[12px] text-white/60 hover:text-white/80"
-                >
-                  <span className="text-sm leading-none">{AGENTS.find(a => a.id === selectedAgent)?.icon ?? "✦"}</span>
-                  <span className="font-medium">{AGENTS.find(a => a.id === selectedAgent)?.label ?? "Assistant"}</span>
-                  <ChevronDown className={`w-3 h-3 transition-transform ${showAgentMenu ? "rotate-180" : ""}`} />
-                </button>
-
-                {/* Agent dropdown */}
-                {showAgentMenu && (
-                  <div className="absolute bottom-full mb-2 left-0 z-50 w-72 rounded-2xl border border-white/[0.10] bg-[#0e0e0e] shadow-2xl p-1.5 grid grid-cols-2 gap-1">
-                    {AGENTS.map(agent => (
-                      <button
-                        key={agent.id}
-                        onClick={() => { setSelectedAgent(agent.id); setShowAgentMenu(false); }}
-                        className={`flex items-start gap-2 px-2.5 py-2 rounded-xl text-left transition-all ${
-                          selectedAgent === agent.id
-                            ? "bg-white/[0.10] border border-white/[0.14]"
-                            : "hover:bg-white/[0.06] border border-transparent"
-                        }`}
-                      >
-                        <span className="text-base leading-none mt-0.5 shrink-0">{agent.icon}</span>
-                        <div className="min-w-0">
-                          <div className="text-[12px] font-semibold text-white/85 leading-tight">{agent.label}</div>
-                          <div className="text-[10px] text-white/35 leading-snug mt-0.5 truncate">{agent.description}</div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Text input row */}
-              <div className="relative flex items-end gap-2">
-                <div className="flex-1 relative flex items-end">
-                  <textarea
-                    ref={chatInputRef}
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    placeholder={`Message ${AGENTS.find(a => a.id === selectedAgent)?.label ?? "Engagera"}…`}
-                    className="w-full bg-transparent border border-white/20 focus:border-white/50 outline-none resize-none py-3 pl-4 pr-12 text-sm max-h-48 scrollbar-thin min-h-[50px] transition-colors disabled:opacity-40 rounded-2xl"
-                    rows={1}
-                    onInput={(e) => {
-                      const t = e.target as HTMLTextAreaElement;
-                      t.style.height = "auto";
-                      t.style.height = `${Math.min(t.scrollHeight, 200)}px`;
-                    }}
-                  />
-                  <button
-                    onClick={handleSend}
-                    disabled={!input.trim() || isLoading}
-                    className="absolute right-2 bottom-2 p-1.5 text-white/40 hover:text-white disabled:opacity-20 transition-colors"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                </div>
+          {/* Docked composer once a conversation is running */}
+          {hasMessages && (
+            <div className="shrink-0 px-3 md:px-6 pb-3 pt-1 bg-gradient-to-t from-black via-black to-transparent">
+              <div className="max-w-3xl mx-auto">
+                <Composer
+                  input={input}
+                  onChange={setInput}
+                  onSend={handleSend}
+                  onKeyDown={handleKeyDown}
+                  isLoading={isLoading}
+                  textareaRef={chatInputRef}
+                  placeholder="Message Engagera…"
+                />
+                <p className="text-center mt-2 text-[11px] font-medium text-white/45">
+                  Engagera can make mistakes. Verify important information.
+                </p>
               </div>
             </div>
-            <p className="text-center mt-2 text-[10px] text-white/20">
-              Engagera AI can make mistakes. Verify important information.
-            </p>
-          </div>
+          )}
         </div>
       </div>
-
     </PublicLayout>
   );
 }

@@ -227,6 +227,7 @@ export default function Docs() {
     { href: "#usage-endpoint", label: "Usage" },
     { href: "#errors", label: "Errors" },
     { href: "#sdks", label: "SDK (@afuchat1/engagera)" },
+    { href: "#release-notes", label: "Release Notes" },
   ];
 
   return (
@@ -280,6 +281,7 @@ export default function Docs() {
               <TocLink href="#sdk-install" sub>Installation</TocLink>
               <TocLink href="#sdk-afubot" sub>AfuBot</TocLink>
               <TocLink href="#sdk-chat" sub>Chat</TocLink>
+              <TocLink href="#release-notes">Release Notes</TocLink>
             </nav>
             </ActiveSectionCtx.Provider>
           </aside>
@@ -310,13 +312,13 @@ export default function Docs() {
             {/* Overview */}
             <Section id="overview" title="Overview" icon={Layers}>
               <p className="text-white/65 leading-relaxed mb-4 text-[15px]">
-                The Engagera API is a unified AI gateway built by AfuAI. A single endpoint, a single API key, and six purpose-built models — your request is intelligently routed to the best underlying provider without you ever needing to configure or manage them.
+                The Engagera API is a unified AI gateway built by AfuAI. A single endpoint, a single API key, and six purpose-built models — Engagera handles routing, capacity and failover for you, so you never configure or manage anything behind it.
               </p>
               <div className="grid sm:grid-cols-3 gap-3 mt-6">
                 {[
-                  { icon: Zap, title: "One API", body: "One endpoint for all models. No juggling between multiple provider SDKs." },
+                  { icon: Zap, title: "One API", body: "One endpoint for every Engagera model. No extra SDKs to wire up." },
                   { icon: Key, title: "Secure", body: "API keys are hashed at rest. Keys never leave Engagera's servers." },
-                  { icon: Layers, title: "Auto-routing", body: "Our router picks the optimal model version and failover automatically." },
+                  { icon: Layers, title: "Auto-routing", body: "Engagera picks the right model version and handles failover automatically." },
                 ].map(({ icon: Icon, title, body }) => (
                   <div key={title} className="p-4 border border-white/10 rounded-xl bg-white/[0.02]">
                     <Icon className="w-4 h-4 text-white/40 mb-3" />
@@ -399,7 +401,7 @@ export default function Docs() {
             {/* Models */}
             <Section id="models" title="Models" icon={Layers}>
               <p className="text-white/60 text-sm leading-relaxed mb-6">
-                Six purpose-built models, including a private high-reasoning mode for complex analysis. All provider details are abstracted — you work with Engagera model IDs only.
+                Six purpose-built models, including a private high-reasoning mode for complex analysis. Every implementation detail stays behind Engagera — you work with Engagera model IDs only.
               </p>
               <div className="grid sm:grid-cols-2 gap-3">
                 <ModelCard id="engagera-lite" name="Engagera Lite" tagline="Fast responses for simple queries" speed={100} quality={55} />
@@ -638,7 +640,7 @@ print(data["message"]["content"])`} />
                   { code: "403", name: "Forbidden", body: "The request is not permitted for your account tier." },
                   { code: "429", name: "Rate Limited", body: "The request was throttled. Please retry shortly." },
                   { code: "500", name: "Server Error", body: "Something went wrong on our end. Retrying after a short delay usually resolves this." },
-                  { code: "503", name: "Model Unavailable", body: "All models in the routing chain are temporarily unavailable. Try again shortly." },
+                  { code: "503", name: "Service Unavailable", body: "Engagera is temporarily unavailable. Try again shortly." },
                 ].map((e, i) => (
                   <div key={i} className="flex gap-4 px-4 py-3.5 border-b border-white/[0.06] last:border-0 hover:bg-white/[0.02] transition-colors">
                     <code className="text-xs font-mono text-white/60 w-10 shrink-0 mt-0.5">{e.code}</code>
@@ -730,7 +732,7 @@ for source in data.get("crawledSources", []):
                 <div className="border border-white/10 rounded-xl overflow-hidden">
                   <Param name="message.content" type="string">The synthesised answer incorporating content from crawled pages.</Param>
                   <Param name="crawledSources" type="Source[]">
-                    Array of pages AfuBot crawled. Each source has <code className="font-mono text-[11px]">url</code>, <code className="font-mono text-[11px]">title</code>, <code className="font-mono text-[11px]">image</code> (og:image), and <code className="font-mono text-[11px]">snippet</code>.
+                    The pages the answer actually used — only pages it linked or drew its content from. Each source has <code className="font-mono text-[11px]">url</code>, <code className="font-mono text-[11px]">title</code>, <code className="font-mono text-[11px]">image</code> (og:image), and <code className="font-mono text-[11px]">snippet</code>.
                   </Param>
                   <Param name="searchInfo" type="object">
                     Contains the internal <code className="font-mono text-[11px]">query</code> AfuBot used and a <code className="font-mono text-[11px]">sources</code> array (may overlap with crawledSources).
@@ -753,9 +755,9 @@ for source in data.get("crawledSources", []):
                 <h3 className="text-sm font-semibold mb-3 text-white/80">Event types</h3>
                 <div className="border border-white/10 rounded-xl overflow-hidden mb-5">
                   {[
-                    { event: "meta", payload: '{ "type": "meta", "searchInfo": { "query": "...", "sources": [...] }, "crawledSources": [...] }', desc: "Emitted once AfuBot has finished crawling. Contains all sources with og:images." },
+                    { event: "meta", payload: '{ "type": "meta", "searchInfo": { "query": "...", "sources": [...] }, "crawledSources": [...] }', desc: "Emitted once the web search has finished. Carries the query; the pages the answer actually used arrive in the done event." },
                     { event: "text", payload: '{ "type": "text", "text": "token" }', desc: "One or more tokens from the model. Concatenate these to build the full answer." },
-                    { event: "done", payload: '{ "type": "done", "conversationId": "...", "usage": { ... }, "timeInfo": { ... } }', desc: "Stream complete. Contains usage stats and optional timeInfo." },
+                    { event: "done", payload: '{ "type": "done", "conversationId": "...", "usage": { ... }, "timeInfo": { ... } }', desc: "Stream complete. Contains usage stats, the sources the answer used, and optional timeInfo." },
                     { event: "error", payload: '{ "type": "error", "error": "message" }', desc: "Stream failed. The connection is closed after this event." },
                   ].map((e, i) => (
                     <div key={i} className="px-4 py-3.5 border-b border-white/[0.06] last:border-0">
@@ -841,7 +843,7 @@ while (true) {
                 <div className="flex items-center gap-3 mb-4">
                   <span className="text-xs font-mono text-white/30 border border-white/10 rounded px-2 py-0.5">npm</span>
                   <code className="text-sm font-mono text-white/70">@afuchat1/engagera</code>
-                  <span className="text-xs text-white/30 border border-white/10 rounded px-1.5 py-0.5">v0.1.0</span>
+                  <span className="text-xs text-white/30 border border-white/10 rounded px-1.5 py-0.5">v0.3.1</span>
                 </div>
                 <p className="text-white/60 text-sm leading-relaxed mb-4">
                   The official TypeScript SDK. Zero dependencies — uses native <code className="font-mono text-xs bg-white/10 px-1 py-0.5 rounded">fetch</code>. Works in Node.js 18+, browsers, Cloudflare Workers, Deno, and Bun.
@@ -980,6 +982,57 @@ try {
                     <Param name="timeout" type="number">Request timeout in milliseconds. Defaults to <code className="font-mono text-[11px]">120000</code> (2 min).</Param>
                   </div>
                 </div>
+              </div>
+            </Section>
+
+            {/* Release notes */}
+            <Section id="release-notes" title="Release Notes" icon={BookOpen}>
+              <p className="text-white/60 text-sm leading-relaxed mb-5">
+                What changed in each release of <code className="font-mono text-xs bg-white/10 px-1 py-0.5 rounded">@afuchat1/engagera</code>. The full history ships with the package as its changelog.
+              </p>
+              <div className="space-y-4">
+                {[
+                  {
+                    version: "0.3.1",
+                    date: "18 December 2026",
+                    latest: true,
+                    items: [
+                      "Error responses map to the documented Engagera codes only. A code the API no longer issues falls back to the class for its HTTP status, so a 429 always surfaces as EngageraRateLimitError.",
+                      "Documentation and code comments describe the public API only.",
+                    ],
+                  },
+                  {
+                    version: "0.3.0",
+                    date: "18 December 2026",
+                    latest: false,
+                    items: [
+                      "Typed error hierarchy: EngageraAuthError, EngageraRateLimitError, EngageraValidationError, EngageraNotFoundError, EngageraProviderError and EngageraStreamError, each carrying status, code, requestId and details.",
+                      "New aiBaseUrl option, so AI routes can target a different host than the data API.",
+                      "client.agents exposes Engagera's built-in agents through list(), get() and run().",
+                      "client.memory normalises records and supports type filtering and keyword search on the client.",
+                      "A real CommonJS build in dist/cjs, so require(\"@afuchat1/engagera\") works.",
+                      "Removed client.workflows and custom-agent CRUD.",
+                    ],
+                  },
+                ].map(release => (
+                  <div key={release.version} className="border border-white/10 rounded-xl overflow-hidden">
+                    <div className="flex items-center gap-3 px-4 py-3 bg-white/[0.03] border-b border-white/10">
+                      <code className="text-sm font-mono text-white/80">v{release.version}</code>
+                      {release.latest && (
+                        <span className="text-[9px] uppercase tracking-wider border border-white/15 rounded px-1.5 py-0.5 text-white/40">latest</span>
+                      )}
+                      <span className="text-xs text-white/30 ml-auto">{release.date}</span>
+                    </div>
+                    <ul className="divide-y divide-white/[0.06]">
+                      {release.items.map((item, i) => (
+                        <li key={i} className="flex gap-3 px-4 py-3 text-sm text-white/55 leading-relaxed">
+                          <span className="text-white/20 shrink-0">•</span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </div>
             </Section>
 

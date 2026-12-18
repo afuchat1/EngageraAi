@@ -1,13 +1,13 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import AppLayout from "@/components/layout/AppLayout";
 import {
-  usePollinationsText,
-  usePollinationsImage,
-  usePollinationsAudio,
-  usePollinationsVideo,
+  useGenerateText,
+  useGenerateImage,
+  useGenerateAudio,
+  useGenerateVideo,
   VOICE_OPTIONS,
   type Voice,
-} from "@/hooks/usePollinations";
+} from "@/hooks/useGenerate";
 import {
   Wand2, Image as ImageIcon, Volume2, Video,
   StopCircle, Send, Download, RefreshCw, Copy, Check,
@@ -16,28 +16,17 @@ import {
 import { cn } from "@/lib/utils";
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
+// Engagera models only — what runs behind them is never shown to callers.
 const TEXT_MODELS = [
-  { id: "openai",           label: "GPT-4o",              tag: "Pro"    },
-  { id: "openai-large",     label: "GPT-4o Latest",        tag: "Pro"    },
-  { id: "openai-reasoning", label: "o4-mini",              tag: "Reason" },
-  { id: "claude",           label: "Claude 3.7 Sonnet",   tag: "Pro"    },
-  { id: "claude-thinking",  label: "Claude + Thinking",   tag: "Reason" },
-  { id: "gemini",           label: "Gemini 2.0 Flash",    tag: "Lite"   },
-  { id: "gemini-thinking",  label: "Gemini Thinking",     tag: "Reason" },
-  { id: "mistral",          label: "Mistral Large",        tag: "Pro"    },
-  { id: "llama",            label: "Llama 3.3 70B",       tag: "Free"   },
-  { id: "deepseek",         label: "DeepSeek-V3",         tag: "Pro"    },
-  { id: "qwen-coder",       label: "Qwen 2.5 Coder",      tag: "Code"   },
+  { id: "engagera-lite",   label: "Engagera Lite",   tag: "Lite"   },
+  { id: "engagera-pro",    label: "Engagera Pro",    tag: "Pro"    },
+  { id: "engagera-reason", label: "Engagera Reason", tag: "Reason" },
+  { id: "engagera-code",   label: "Engagera Code",   tag: "Code"   },
+  { id: "engagera-voice",  label: "Engagera Voice",  tag: "Voice"  },
 ];
 
 const IMAGE_MODELS = [
-  { id: "flux",         label: "Flux 1.1"       },
-  { id: "flux-pro",     label: "Flux Pro"        },
-  { id: "turbo",        label: "Turbo"           },
-  { id: "flux-realism", label: "Flux Realism"    },
-  { id: "flux-anime",   label: "Flux Anime"      },
-  { id: "flux-3d",      label: "Flux 3D"         },
-  { id: "gptimage",     label: "GPT Image"       },
+  { id: "engagera-image", label: "Engagera Image" },
 ];
 
 const SIZES = [
@@ -116,8 +105,8 @@ type Tab = (typeof TABS)[number]["id"];
 
 // ── Text tab ──────────────────────────────────────────────────────────────────
 function TextTab() {
-  const { generate, loading, error } = usePollinationsText();
-  const [model,  setModel]  = useState("openai");
+  const { generate, loading, error } = useGenerateText();
+  const [model,  setModel]  = useState("engagera-pro");
   const [system, setSystem] = useState("");
   const [prompt, setPrompt] = useState("");
   const [output, setOutput] = useState("");
@@ -239,8 +228,8 @@ function TextTab() {
 
 // ── Image tab ─────────────────────────────────────────────────────────────────
 function ImageTab() {
-  const { generate, loading, error } = usePollinationsImage();
-  const [model,  setModel]  = useState("flux");
+  const { generate, loading, error } = useGenerateImage();
+  const [model,  setModel]  = useState("engagera-image");
   const [size,   setSize]   = useState(0);
   const [prompt, setPrompt] = useState("");
   const [enhance, setEnhance] = useState(false);
@@ -349,7 +338,7 @@ function ImageTab() {
 
 // ── Audio tab ─────────────────────────────────────────────────────────────────
 function AudioTab() {
-  const { synthesize, loading, error } = usePollinationsAudio();
+  const { synthesize, loading, error } = useGenerateAudio();
   const [voice,    setVoice]    = useState<Voice>("nova");
   const [text,     setText]     = useState("");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -433,7 +422,7 @@ function AudioTab() {
 
 // ── Video tab ─────────────────────────────────────────────────────────────────
 function VideoTab() {
-  const { generate, loading, error } = usePollinationsVideo();
+  const { generate, loading, error } = useGenerateVideo();
   const [prompt,   setPrompt]   = useState("");
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
 
@@ -450,8 +439,8 @@ function VideoTab() {
     <div className="space-y-5">
       <div className="rounded-2xl bg-amber-500/5 border border-amber-500/20 px-5 py-4">
         <p className="text-xs text-amber-400/80 leading-relaxed">
-          <span className="font-semibold text-amber-400">Note:</span> Video generation is Pollinations' newest capability.
-          Results may vary — if unavailable, the URL will be null. Expect up to 30–60 s for generation.
+          <span className="font-semibold text-amber-400">Note:</span> Video generation is an early Engagera capability.
+          Results may vary — if it is unavailable, the URL will be null. Expect up to 30–60 s for generation.
         </p>
       </div>
 

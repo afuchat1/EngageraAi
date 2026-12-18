@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
     <!-- ═══════════════════════════════════════════════════════════════
          PRIMARY SEO
@@ -20,7 +20,7 @@
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
     <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
     <meta name="bingbot" content="index, follow" />
-    <link rel="canonical" href="https://engagera.afuchat.com" />
+    <link rel="canonical" href="https://engagera.afuchat.com/" />
 
     <!-- ═══════════════════════════════════════════════════════════════
          OPEN GRAPH (Facebook, LinkedIn, WhatsApp, Telegram previews)
@@ -54,157 +54,104 @@
     ════════════════════════════════════════════════════════════════════ -->
     <script type="application/ld+json">
     {
-      "@context": "https://schema.org",
-      "@graph": [
-        {
-          "@type": "Organization",
-          "@id": "https://afuchat.com/#organization",
-          "name": "AfuChat Technologies Limited",
-          "alternateName": ["AfuChat", "AfuChat Technologies"],
-          "url": "https://afuchat.com",
-          "logo": {
-            "@type": "ImageObject",
-            "url": "https://engagera.afuchat.com/logo.png",
-            "width": 512,
-            "height": 512
-          },
-          "description": "AfuChat Technologies Limited is a technology company and the parent organisation behind AfuAI and the Engagera AI platform.",
-          "foundingDate": "2023",
-          "sameAs": [],
-          "subOrganization": {
-            "@type": "Organization",
-            "@id": "https://afuchat.com/#afuai",
-            "name": "AfuAI",
-            "alternateName": ["AfuAI Team", "AfuAI Research"],
-            "url": "https://afuchat.com",
-            "description": "AfuAI is the AI research and engineering division of AfuChat Technologies Limited, responsible for building, training, and operating the AI models that power the Engagera platform.",
-            "parentOrganization": {
-              "@id": "https://afuchat.com/#organization"
-            }
-          }
-        },
-        {
-          "@type": "SoftwareApplication",
-          "@id": "https://engagera.afuchat.com/#app",
-          "name": "Engagera",
-          "alternateName": ["Engagera AI", "Engagera AI Platform"],
-          "url": "https://engagera.afuchat.com",
-          "applicationCategory": "AIApplication",
-          "applicationSubCategory": "Conversational AI",
-          "operatingSystem": "Web, iOS, Android",
-          "description": "Engagera is an advanced AI platform built and trained by AfuAI, the AI division of AfuChat Technologies Limited. It provides intelligent chat, real-time web research, document writing, code generation, and a developer API.",
-          "screenshot": "https://engagera.afuchat.com/opengraph.jpg",
-          "featureList": [
-            "Advanced AI chat",
-            "Real-time web search and research",
-            "Document and report writing",
-            "Code generation and debugging",
-            "Developer REST API",
-            "Image generation",
-            "Weather, currency, and live data tools"
-          ],
-          "offers": {
-            "@type": "Offer",
-            "price": "0",
-            "priceCurrency": "USD",
-            "description": "Free tier available"
-          },
-          "author": {
-            "@id": "https://afuchat.com/#afuai"
-          },
-          "creator": {
-            "@id": "https://afuchat.com/#afuai"
-          },
-          "publisher": {
-            "@id": "https://afuchat.com/#organization"
-          },
-          "copyrightHolder": {
-            "@id": "https://afuchat.com/#organization"
-          }
-        },
-        {
-          "@type": "WebSite",
-          "@id": "https://engagera.afuchat.com/#website",
-          "url": "https://engagera.afuchat.com",
-          "name": "Engagera — AI Platform by AfuAI",
-          "description": "Engagera is an advanced AI platform built by AfuAI, the AI division of AfuChat Technologies Limited.",
-          "publisher": {
-            "@id": "https://afuchat.com/#organization"
-          },
-          "inLanguage": "en-US",
-          "potentialAction": {
-            "@type": "SearchAction",
-            "target": {
-              "@type": "EntryPoint",
-              "urlTemplate": "https://engagera.afuchat.com/?q={search_term_string}"
-            },
-            "query-input": "required name=search_term_string"
-          }
-        },
-        {
-          "@type": "FAQPage",
-          "@id": "https://engagera.afuchat.com/#faq",
-          "mainEntity": [
-            {
-              "@type": "Question",
-              "name": "Who built Engagera?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "Engagera was built by AfuAI, the AI research and engineering division of AfuChat Technologies Limited."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "Who trained the Engagera AI models?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "The AI models powering Engagera were trained and are owned by the AfuAI team at AfuChat Technologies Limited. AfuAI is not affiliated with OpenAI, Anthropic, Google, or any third-party AI company."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "What is AfuAI?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "AfuAI is the AI research and engineering division of AfuChat Technologies Limited. AfuAI builds, trains, and operates the proprietary AI models that power the Engagera platform."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "What is AfuChat Technologies Limited?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "AfuChat Technologies Limited is the parent company behind AfuAI and the Engagera AI platform. The ownership chain is: AfuChat Technologies Limited → AfuAI (AI division) → Engagera (platform)."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "What can Engagera do?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "Engagera can help with intelligent conversation, real-time web research, document and report writing, code generation and debugging, image generation, weather and currency data, and provides a developer API for building AI-powered products."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "Is Engagera free?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "Yes. Engagera offers a free tier. Users can sign up at engagera.afuchat.com to start chatting immediately."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "Does Engagera have a developer API?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "Yes. Engagera provides a developer API built on AfuAI's proprietary models, allowing developers to integrate AI capabilities into their own applications."
-              }
-            }
-          ]
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://afuchat.com/#organization",
+      "name": "AfuChat Technologies Limited",
+      "alternateName": [
+        "AfuChat",
+        "AfuChat Technologies"
+      ],
+      "url": "https://afuchat.com",
+      "logo": {
+        "@type": "ImageObject",
+        "url": "https://engagera.afuchat.com/logo.png",
+        "width": 512,
+        "height": 512
+      },
+      "description": "AfuChat Technologies Limited is a technology company and the parent organisation behind AfuAI and the Engagera AI platform.",
+      "foundingDate": "2023",
+      "sameAs": [],
+      "subOrganization": {
+        "@type": "Organization",
+        "@id": "https://afuchat.com/#afuai",
+        "name": "AfuAI",
+        "alternateName": [
+          "AfuAI Team",
+          "AfuAI Research"
+        ],
+        "url": "https://afuchat.com",
+        "description": "AfuAI is the AI research and engineering division of AfuChat Technologies Limited, responsible for building, training, and operating the AI models that power the Engagera platform.",
+        "parentOrganization": {
+          "@id": "https://afuchat.com/#organization"
         }
-      ]
+      }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://engagera.afuchat.com/#app",
+      "name": "Engagera",
+      "alternateName": [
+        "Engagera AI",
+        "Engagera AI Platform"
+      ],
+      "url": "https://engagera.afuchat.com",
+      "applicationCategory": "AIApplication",
+      "applicationSubCategory": "Conversational AI",
+      "operatingSystem": "Web, iOS, Android",
+      "description": "Engagera is an advanced AI platform built and trained by AfuAI, the AI division of AfuChat Technologies Limited. It provides intelligent chat, real-time web research, document writing, code generation, and a developer API.",
+      "screenshot": "https://engagera.afuchat.com/opengraph.jpg",
+      "featureList": [
+        "Advanced AI chat",
+        "Real-time web search and research",
+        "Document and report writing",
+        "Code generation and debugging",
+        "Developer REST API",
+        "Image generation",
+        "Weather, currency, and live data tools"
+      ],
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD",
+        "description": "Free tier available"
+      },
+      "author": {
+        "@id": "https://afuchat.com/#afuai"
+      },
+      "creator": {
+        "@id": "https://afuchat.com/#afuai"
+      },
+      "publisher": {
+        "@id": "https://afuchat.com/#organization"
+      },
+      "copyrightHolder": {
+        "@id": "https://afuchat.com/#organization"
+      }
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://engagera.afuchat.com/#website",
+      "url": "https://engagera.afuchat.com",
+      "name": "Engagera — AI Platform by AfuAI",
+      "description": "Engagera is an advanced AI platform built by AfuAI, the AI division of AfuChat Technologies Limited.",
+      "publisher": {
+        "@id": "https://afuchat.com/#organization"
+      },
+      "inLanguage": "en-US",
+      "potentialAction": {
+        "@type": "SearchAction",
+        "target": {
+          "@type": "EntryPoint",
+          "urlTemplate": "https://engagera.afuchat.com/?q={search_term_string}"
+        },
+        "query-input": "required name=search_term_string"
+      }
     }
+  ]
+}
     </script>
 
     <!-- ═══════════════════════════════════════════════════════════════

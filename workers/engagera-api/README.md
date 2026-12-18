@@ -1,6 +1,31 @@
 # Engagera API Worker
 
-The Worker serves non-AI Engagera endpoints on `engagera.afuchat.com/v1/*` and the AI namespace on `api.afuchat.com/v1/ai/*`. It keeps Supabase Auth and PostgREST server-side. It must not capture `api.afuchat.com` routes outside `/v1/ai/*`.
+The Worker publishes the whole Engagera API on `https://api.afuchat.com/v1/ai/*`: AI routes keep that path, and auth, data, search, admin, reviewer and dataset-export are served under the same prefix. Every route is implemented here — no request is proxied to a Supabase Edge Function. Supabase is used only server-side as the database, storage and auth store; it is never a client-facing base URL. It must not capture `api.afuchat.com` routes outside `/v1/ai/*`.
+
+## Legacy base URLs
+
+Clients that still call the old Supabase Edge Function URLs keep getting real
+answers. The `chat`, `models`, `stt` and `pollinations` functions under
+`supabase/functions` are thin compatibility proxies to this Worker and mark
+their responses with `X-Engagera-Compat: worker`; see
+`supabase/functions/README.md`. Authentication stays enforced here, so an old
+base URL gets exactly the same principal handling as the new one.
+
+The pre-migration chat function also read a developer key from the
+`Authorization` header, so older SDK builds and hand-written `curl` examples
+send `Authorization: Bearer eng_…`. That form is accepted as an API key
+alongside `X-Engagera-API-Key`; without it those callers were answered with
+`401 Invalid or expired session`, which no token refresh could fix. The bearer
+scheme itself is matched case-insensitively.
+
+## Deploy
+
+`wrangler.toml` in this directory is the deployment definition. Deploy with
+`npx wrangler@4 deploy` from here (needs `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID`). Non-secret vars live in `wrangler.toml`; secrets
+(`SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, provider keys) are set with
+`wrangler secret put` and survive deploys. The zone route
+`api.afuchat.com/v1/ai/*` points at the deployed script.
 
 ## Free inference policy
 
@@ -16,6 +41,13 @@ Provider endpoints and models are fixed in `src/providers.js`. The Worker tries 
 Set API keys only as server-side Worker secrets. The free-tier flags are explicit operator assertions: enable them only for accounts and endpoints that remain free. In particular, do not set the Cloudflare flag on a paid Workers plan or the Cerebras flag after switching to paid credits. OpenRouter model IDs must include the `:free` suffix. No user-controlled endpoint or model URL is accepted, and all provider failures stay on this allowlist; there is no paid fallback.
 
 Vision and transcription are exposed only when a compatible free provider is configured. Image generation uses the keyless free image endpoint. Audio synthesis and video generation are not available.
+
+## Speed and web grounding
+
+- OpenRouter requests turn reasoning off (`reasoning: { enabled: false }`) except in `engagera-reason`, so the first token is not hidden behind seconds of hidden thinking. `OPENROUTER_FREE_LITE_MODEL` serves `engagera-lite` on the fastest free endpoint; `OPENROUTER_FREE_MODEL` serves the other modes.
+- Web search, private context and document lookup run in parallel, web search has a 3 s budget and page reads a 2.5 s budget, so one slow source cannot hold the answer.
+- Developer calls stream too: `/v1/ai/chat`, `/v1/ai/reply` and `/v1/ai/lens` answer with `text/event-stream` by default, so a caller reads tokens as they are produced instead of waiting for the whole answer. Send `stream: false` for a single JSON body. `/v1/ai/tools/generate` streams for `stream: true` or an `Accept: text/event-stream` header, and every streamed response carries `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no` so no proxy buffers it.
+- Web search reads Bing RSS. DuckDuckGo's HTML endpoint answers datacenter IPs with a bot-block page, so it is only the fallback. The top result pages are then fetched and reduced to readable article text, so answers are grounded in page contents rather than snippets, and a Wikipedia extract (requested with an identifying User-Agent) anchors factual questions.
 
 ## Local checks
 

@@ -9,8 +9,8 @@ const OPTIONS: { key: ChatMode; label: string }[] = [
   { key: 'camera', label: 'Camera' },
 ];
 
-const WIDTH = 156;
-const HEIGHT = 34;
+const WIDTH = 168;
+const HEIGHT = 38;
 const PAD = 3;
 
 /**
@@ -67,7 +67,7 @@ export function ModeSwitch({ value, onChange }: { value: ChatMode; onChange: (mo
             <Text
               style={[
                 styles.label,
-                { color: active ? colors.background : colors.mutedForeground, fontWeight: active ? '700' : '600' },
+                { color: active ? colors.background : colors.foreground, opacity: active ? 1 : 0.85 },
               ]}
             >
               {opt.label}
@@ -99,8 +99,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   label: {
-    fontSize: 13,
-    fontFamily: 'Inter_600SemiBold',
+    fontSize: 13.5,
+    fontFamily: 'Inter_700Bold',
     letterSpacing: -0.1,
   },
 });

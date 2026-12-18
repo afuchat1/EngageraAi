@@ -9,6 +9,14 @@ Engagera is a black-and-white AI chat product: a web app (`artifacts/engagera`),
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
 
+## SDK release (`lib/sdk`, `@afuchat1/engagera`)
+
+- `pnpm --filter @afuchat1/engagera run build` — emits ESM (`dist/`) and CommonJS (`dist/cjs/`, marked `"type": "commonjs"`); `dist/` is gitignored and built again by `prepublishOnly`.
+- `pnpm --filter @afuchat1/engagera run typecheck`
+- From `lib/sdk`, `npm pack --dry-run` and `npm publish --dry-run` show the exact tarball (56 files, public access, `latest` tag).
+- `npm publish` needs an npm token allowed to publish the `@afuchat1` scope; `publishConfig` already sets public access and the registry.
+- Bump `package.json` and add a `CHANGELOG.md` entry by hand; keep the two in step.
+
 ## Stack
 
 - pnpm workspaces, Node.js 24, TypeScript 5.9

@@ -64,7 +64,7 @@ export async function* parseSSEStream(
           continue;
         }
 
-        // The edge function embeds `type` inside the JSON payload
+        // The API embeds `type` inside the JSON payload
         const type = (parsed.type as string) ?? eventType;
         yield { type, data: parsed };
       }

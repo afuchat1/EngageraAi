@@ -20,6 +20,16 @@ let _authTokenGetter: AuthTokenGetter | null = null;
 let _guestSessionId: string | null = null;
 let _fallbackBearerToken: string | null = null;
 let _urlMapper: ((path: string) => string) | null = null;
+let _unauthorizedHandler: AuthTokenGetter | null = null;
+
+/**
+ * Register a handler that renews the session when a request is rejected with
+ * 401. It returns a fresh access token, and the request is retried once.
+ * Pass `null` to clear.
+ */
+export function setUnauthorizedHandler(handler: AuthTokenGetter | null): void {
+  _unauthorizedHandler = handler;
+}
 
 /**
  * Set a URL mapper that rewrites relative paths before fetch.
@@ -33,7 +43,7 @@ export function setUrlMapper(mapper: ((path: string) => string) | null): void {
 
 /**
  * Set a fallback bearer token used when the auth token getter returns null
- * (e.g. the Supabase anon key for unauthenticated / guest requests).
+ * (e.g. a public key for unauthenticated / guest requests).
  * Pass `null` to clear.
  */
 export function setFallbackBearerToken(token: string | null): void {
@@ -390,30 +400,42 @@ export async function customFetch<T = unknown>(
   }
 
   // Attach bearer token when no Authorization header has been explicitly provided.
+  let bearerAttached = false;
   if (!headers.has("authorization")) {
     let bearer: string | null = null;
     if (_authTokenGetter) {
       bearer = await _authTokenGetter();
     }
-    // Fall back to the configured anon/fallback token (e.g. Supabase anon key for guests)
+    // Fall back to the configured anon/fallback token (e.g. a public key for guests)
     if (!bearer && _fallbackBearerToken) {
       bearer = _fallbackBearerToken;
     }
     if (bearer) {
       headers.set("authorization", `Bearer ${bearer}`);
+      bearerAttached = true;
     }
   }
 
   // Attach guest session ID whenever it is set — include it alongside the bearer
-  // token so Edge Functions using optionalAuth() can identify guest sessions even
-  // when the Supabase anon key is used as a fallback Bearer token.
+  // token so the API can identify guest sessions even when a public fallback
+  // token is used as the Bearer token.
   if (_guestSessionId && !headers.has("x-guest-session-id")) {
     headers.set("x-guest-session-id", _guestSessionId);
   }
 
   const requestInfo = { method, url: resolveUrl(input) };
 
-  const response = await fetch(input, { ...init, method, headers });
+  let response = await fetch(input, { ...init, method, headers });
+
+  // An expired access token renews once and replays the request, so a rotating
+  // session never surfaces as a sign-out.
+  if (response.status === 401 && bearerAttached && _unauthorizedHandler) {
+    const renewed = await _unauthorizedHandler();
+    if (renewed) {
+      headers.set("authorization", `Bearer ${renewed}`);
+      response = await fetch(input, { ...init, method, headers });
+    }
+  }
 
   if (!response.ok) {
     const errorData = await parseErrorBody(response, method);

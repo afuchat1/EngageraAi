@@ -4,6 +4,9 @@ import { Menu, X, LogOut, User } from "lucide-react";
 import { logoSrc } from "@/lib/assets";
 import { useAuth } from "@/hooks/useAuth";
 
+// Accounts are created on the AfuChat platform, never here.
+const REGISTER_URL = "https://afuchat.com/register";
+
 interface PublicLayoutProps {
   children: React.ReactNode;
 }
@@ -16,6 +19,7 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
   const navLinks = [
     { href: "/", label: "Chat" },
     { href: "/docs", label: "Docs" },
+    { href: "/about", label: "About" },
   ];
 
   return (
@@ -30,13 +34,13 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
           </Link>
 
           {/* Desktop nav links */}
-          <nav className="hidden md:flex items-center gap-5 text-sm ml-6">
+          <nav className="hidden md:flex items-center gap-5 text-sm font-semibold ml-6">
             {navLinks.map(({ href, label }) => (
               <Link
                 key={href}
                 href={href}
                 className={`transition-colors ${
-                  location === href ? "text-white" : "text-white/40 hover:text-white"
+                  location === href ? "text-white" : "text-white/70 hover:text-white"
                 }`}
               >
                 {label}
@@ -46,7 +50,7 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
               <Link
                 href="/usage"
                 className={`transition-colors ${
-                  location === "/usage" ? "text-white" : "text-white/40 hover:text-white"
+                  location === "/usage" ? "text-white" : "text-white/70 hover:text-white"
                 }`}
               >
                 Usage
@@ -61,31 +65,33 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
           <div className="hidden md:flex items-center gap-2">
             {user ? (
               <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1.5 text-sm text-white/40">
-                  <User className="w-3.5 h-3.5" />
+                <div className="flex items-center gap-1.5 text-sm font-medium text-white/65">
+                  <User className="w-4 h-4" />
                   <span className="max-w-[140px] truncate">{user.email}</span>
                 </div>
                 <button
                   onClick={() => signOut()}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-white/40 hover:text-white transition-colors rounded-lg hover:bg-white/[0.06]"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold text-white/65 hover:text-white transition-colors rounded-lg hover:bg-white/[0.06]"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
+                  <LogOut className="w-4 h-4" />
                   Sign out
                 </button>
               </div>
             ) : (
               <>
                 <Link href="/sign-in">
-                  <button className="px-3.5 py-1.5 text-sm text-white/60 hover:text-white transition-colors rounded-lg hover:bg-white/[0.06]">
+                  <button className="px-3.5 py-1.5 text-sm font-semibold text-white/80 hover:text-white transition-colors rounded-lg hover:bg-white/[0.06]">
                     Sign in
                   </button>
                 </Link>
-                <Link
-                  href="/sign-up"
+                <a
+                  href={REGISTER_URL}
+                  target="_blank"
+                  rel="noreferrer"
                   className="px-3.5 py-1.5 text-sm bg-white text-black font-semibold rounded-lg hover:bg-white/90 transition-colors"
                 >
                   Get started
-                </Link>
+                </a>
               </>
             )}
           </div>
@@ -93,7 +99,7 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
           {/* Mobile: sign-in shortcut always visible */}
           {!user && (
             <Link href="/sign-in" className="md:hidden">
-              <button className="ml-2 px-3 py-1.5 text-xs font-medium text-white/60 border border-white/15 rounded-lg hover:bg-white/[0.06] transition-colors">
+              <button className="ml-2 px-3 py-1.5 text-xs font-semibold text-white/85 border border-white/25 rounded-lg hover:bg-white/[0.06] transition-colors">
                 Sign in
               </button>
             </Link>
@@ -101,11 +107,11 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
 
           {/* Mobile hamburger */}
           <button
-            className="md:hidden ml-1 p-2 rounded-lg text-white/40 hover:text-white hover:bg-white/[0.06] transition-colors"
+            className="md:hidden ml-1 p-2 rounded-lg text-white/75 hover:text-white hover:bg-white/[0.06] transition-colors"
             onClick={() => setMobileOpen((v) => !v)}
             aria-label="Toggle menu"
           >
-            {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
 
@@ -118,7 +124,7 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
                   className={`px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
                     location === href
                       ? "text-white bg-white/[0.07]"
-                      : "text-white/50 hover:text-white hover:bg-white/[0.05]"
+                      : "font-semibold text-white/80 hover:text-white hover:bg-white/[0.08]"
                   }`}
                 >
                   {label}
@@ -127,7 +133,7 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
             ))}
             {user && (
               <Link href="/usage" onClick={() => setMobileOpen(false)}>
-                <div className="px-3 py-2.5 rounded-xl text-sm font-medium text-white/50 hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer">
+                <div className="px-3 py-2.5 rounded-xl text-sm font-medium font-semibold text-white/80 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer">
                   Usage
                 </div>
               </Link>
@@ -137,13 +143,13 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
             <div className="pt-2 border-t border-white/[0.06] mt-2 space-y-2">
               {user ? (
                 <>
-                  <div className="flex items-center gap-2 px-3 py-2 text-sm text-white/30">
-                    <User className="w-3.5 h-3.5 shrink-0" />
+                  <div className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-white/65">
+                    <User className="w-4 h-4 shrink-0" />
                     <span className="truncate">{user.email}</span>
                   </div>
                   <button
                     onClick={() => { signOut(); setMobileOpen(false); }}
-                    className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-white/50 hover:text-white hover:bg-white/[0.05] transition-colors"
+                    className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium font-semibold text-white/80 hover:text-white hover:bg-white/[0.08] transition-colors"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     Sign out
@@ -152,16 +158,18 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
               ) : (
                 <>
                   <Link href="/sign-in" onClick={() => setMobileOpen(false)}>
-                    <div className="px-3 py-2.5 rounded-xl text-sm font-medium text-white/50 hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer">
+                    <div className="px-3 py-2.5 rounded-xl text-sm font-medium font-semibold text-white/80 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer">
                       Sign in
                     </div>
                   </Link>
                   <a
-                    href="/sign-up"
+                    href={REGISTER_URL}
+                    target="_blank"
+                    rel="noreferrer"
                     onClick={() => setMobileOpen(false)}
                     className="block px-3 py-2.5 rounded-xl text-sm font-semibold text-black bg-white hover:bg-white/90 transition-colors text-center"
                   >
-                    Get started with Engagera
+                    Get started on AfuChat
                   </a>
                 </>
               )}

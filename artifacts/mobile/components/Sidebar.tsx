@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Dimensions,
   FlatList,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -163,7 +164,7 @@ export function Sidebar({
               <Wordmark size={15} />
             </View>
             <Pressable onPress={onClose} hitSlop={10}>
-              <Ionicons name="close" size={20} color={colors.mutedForeground} />
+              <Ionicons name="close" size={22} color={colors.foreground} />
             </Pressable>
           </View>
 
@@ -175,7 +176,7 @@ export function Sidebar({
               { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 },
             ]}
           >
-            <Ionicons name="add" size={18} color={colors.primaryForeground} />
+            <Ionicons name="add" size={20} color={colors.primaryForeground} />
             <Text style={[styles.newChatText, { color: colors.primaryForeground }]}>New chat</Text>
           </Pressable>
 
@@ -194,7 +195,7 @@ export function Sidebar({
                     { backgroundColor: colors.card, borderColor: colors.border },
                   ]}
                 >
-                  <Ionicons name="search" size={15} color={colors.mutedForeground} />
+                  <Ionicons name="search" size={17} color={colors.foreground} />
                   <TextInput
                     value={query}
                     onChangeText={setQuery}
@@ -225,7 +226,7 @@ export function Sidebar({
                             styles.row,
                             {
                               backgroundColor: active
-                                ? colors.card
+                                ? colors.accent
                                 : pressed
                                 ? colors.muted
                                 : 'transparent',
@@ -234,8 +235,8 @@ export function Sidebar({
                         >
                           <Ionicons
                             name="chatbubble-outline"
-                            size={15}
-                            color={colors.mutedForeground}
+                            size={17}
+                            color={colors.foreground}
                           />
                           <Text
                             style={[styles.rowTitle, { color: colors.foreground }]}
@@ -260,12 +261,12 @@ export function Sidebar({
                   { backgroundColor: colors.card, borderColor: colors.border },
                 ]}
               >
-                <Ionicons name="person-circle-outline" size={34} color={colors.mutedForeground} />
+                <Ionicons name="person-circle-outline" size={38} color={colors.foreground} />
                 <Text style={[styles.guestTitle, { color: colors.foreground }]}>
                   Sign in to Engagera
                 </Text>
                 <Text style={[styles.guestBody, { color: colors.mutedForeground }]}>
-                  Sign in or create an account to start chatting and save your history.
+                  Sign in with your AfuChat account to start chatting and save your history.
                 </Text>
                 <Pressable
                   onPress={() => { onClose(); router.push('/account'); }}
@@ -278,12 +279,12 @@ export function Sidebar({
                 <Pressable
                   onPress={() => {
                     onClose();
-                    router.push({ pathname: '/account', params: { mode: 'signUp' } });
+                    Linking.openURL('https://afuchat.com/register');
                   }}
                   style={[styles.guestSecondaryBtn, { borderColor: colors.border }]}
                 >
                   <Text style={[styles.guestSecondaryBtnText, { color: colors.foreground }]}>
-                    Create account
+                    Create account on AfuChat
                   </Text>
                 </Pressable>
               </View>
@@ -300,7 +301,7 @@ export function Sidebar({
             >
               <Ionicons
                 name={user ? 'person-circle' : 'person-circle-outline'}
-                size={18}
+                size={20}
                 color={colors.foreground}
               />
               <Text style={[styles.footerText, { color: colors.foreground }]} numberOfLines={1}>
@@ -346,16 +347,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     marginHorizontal: 16,
-    height: 42,
+    height: 46,
     borderRadius: 999,
     marginBottom: 4,
   },
-  newChatText: { fontSize: 14, fontFamily: 'Inter_700Bold' },
+  newChatText: { fontSize: 15, fontFamily: 'Inter_700Bold' },
 
   sectionLabel: {
-    fontSize: 11,
-    fontFamily: 'Inter_600SemiBold',
-    letterSpacing: 0.4,
+    fontSize: 12,
+    fontFamily: 'Inter_700Bold',
+    letterSpacing: 0.8,
     textTransform: 'uppercase',
     marginBottom: 4,
   },
@@ -367,32 +368,32 @@ const styles = StyleSheet.create({
     gap: 8,
     marginHorizontal: 16,
     marginBottom: 6,
-    height: 38,
+    height: 44,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
   },
-  searchInput: { flex: 1, fontSize: 14, fontFamily: 'Inter_400Regular' },
+  searchInput: { flex: 1, fontSize: 15, fontFamily: 'Inter_500Medium' },
   loader: { marginTop: 24 },
   emptyText: {
-    fontSize: 12.5,
-    fontFamily: 'Inter_400Regular',
+    fontSize: 13.5,
+    fontFamily: 'Inter_500Medium',
     paddingHorizontal: 16,
     marginTop: 6,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   listContent: { paddingHorizontal: 8, paddingBottom: 8 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 10,
     paddingHorizontal: 10,
-    paddingVertical: 11,
+    paddingVertical: 12,
     borderRadius: 12,
     marginBottom: 2,
   },
-  rowTitle: { flex: 1, fontSize: 13.5, fontFamily: 'Inter_500Medium' },
-  rowTime: { fontSize: 11, fontFamily: 'Inter_400Regular' },
+  rowTitle: { flex: 1, fontSize: 14.5, fontFamily: 'Inter_600SemiBold' },
+  rowTime: { fontSize: 12, fontFamily: 'Inter_500Medium' },
 
   // Authentication card
   guestCard: {
@@ -403,12 +404,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  guestTitle: { fontSize: 15, fontFamily: 'Inter_700Bold', letterSpacing: -0.2 },
+  guestTitle: { fontSize: 16.5, fontFamily: 'Inter_700Bold', letterSpacing: -0.2 },
   guestBody: {
-    fontSize: 12.5,
-    fontFamily: 'Inter_400Regular',
+    fontSize: 13.5,
+    fontFamily: 'Inter_500Medium',
     textAlign: 'center',
-    lineHeight: 18,
+    lineHeight: 20,
   },
   guestPrimaryBtn: {
     width: '100%',
@@ -418,7 +419,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 6,
   },
-  guestPrimaryBtnText: { fontSize: 14, fontFamily: 'Inter_700Bold' },
+  guestPrimaryBtnText: { fontSize: 15, fontFamily: 'Inter_700Bold' },
   guestSecondaryBtn: {
     width: '100%',
     height: 44,
@@ -427,7 +428,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
   },
-  guestSecondaryBtnText: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
+  guestSecondaryBtnText: { fontSize: 15, fontFamily: 'Inter_600SemiBold' },
 
   // Footer
   footer: {
@@ -442,5 +443,5 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 9,
   },
-  footerText: { fontSize: 14, fontFamily: 'Inter_500Medium', flexShrink: 1 },
+  footerText: { fontSize: 15, fontFamily: 'Inter_600SemiBold', flexShrink: 1 },
 });

@@ -64,7 +64,10 @@ export interface ChatResponse {
 }
 
 const CHAT_API_URL = aiApiUrl("/chat");
-const REQUEST_TIMEOUT_MS = 60_000;
+const REQUEST_TIMEOUT_MS = 180_000;
+// A streaming answer may legitimately run for minutes, so the stream is cut
+// only when the server stops sending for this long.
+const STREAM_IDLE_TIMEOUT_MS = 60_000;
 
 async function buildHeaders(): Promise<Record<string, string>> {
   const token = await getAccessToken();
@@ -116,9 +119,9 @@ export function useEdgeChatCompletion() {
 }
 
 // ── Real streaming ───────────────────────────────────────────────────────────
-// The edge function responds with `Content-Type: text/event-stream` and
-// emits one `data: {...}\n\n` frame per token as the upstream LLM produces
-// it (see supabase/functions/chat/index.ts). This reads that stream
+// The API responds with `Content-Type: text/event-stream` and
+// emits one `data: {...}\n\n` frame per token as the upstream model produces
+// it. This reads that stream
 // incrementally via `body.getReader()` instead of buffering the whole
 // response with `res.json()`, so the UI can render tokens as they arrive.
 export interface StreamDoneEvent {
@@ -133,6 +136,8 @@ export interface StreamDoneEvent {
 
 export interface StreamHandlers {
   onToken?: (content: string) => void;
+  /** The finished answer replaces everything streamed so far. */
+  onReplace?: (content: string) => void;
   onMeta?: (searchInfo: SearchInfo) => void;
   onSearchStatus?: (message: string) => void;
   onDone?: (done: StreamDoneEvent) => void;
@@ -145,7 +150,12 @@ export async function streamEdgeChat(
 ): Promise<void> {
   const headers = await buildHeaders();
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  const armIdle = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => controller.abort(), STREAM_IDLE_TIMEOUT_MS);
+  };
+  armIdle();
   if (signal) {
     if (signal.aborted) controller.abort();
     else signal.addEventListener("abort", () => controller.abort(), { once: true });
@@ -198,6 +208,7 @@ export async function streamEdgeChat(
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
+      armIdle();
       buffer += decoder.decode(value, { stream: true });
 
       let sepIdx: number;
@@ -220,6 +231,7 @@ export async function streamEdgeChat(
         }
 
         if (evt.type === "token" && evt.content) handlers.onToken?.(evt.content);
+        else if (evt.type === "replace" && evt.content) handlers.onReplace?.(evt.content);
         else if (evt.type === "meta" && evt.searchInfo) handlers.onMeta?.(evt.searchInfo);
         else if (evt.type === "searchStatus" && (evt as any).message) handlers.onSearchStatus?.((evt as any).message);
         else if (evt.type === "error") throw new Error(evt.error ?? "Stream error");
@@ -233,12 +245,12 @@ export async function streamEdgeChat(
   } catch (err: unknown) {
     if (err instanceof Error && err.name === "AbortError") {
       throw Object.assign(
-        new Error("Request timed out. The AI is taking too long — please try again."),
+        new Error("The AI stopped responding. Please try again."),
         { status: 408, data: { error: "timeout" } },
       );
     }
     throw err;
   } finally {
-    clearTimeout(timeoutId);
+    if (idleTimer) clearTimeout(idleTimer);
   }
 }

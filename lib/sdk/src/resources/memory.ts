@@ -47,30 +47,38 @@ export class Memory_ {
    * ```
    */
   async list(type?: MemoryType): Promise<MemoryListResponse> {
-    const path = type ? `/memory?type=${type}` : "/memory";
-    const raw = (await this.http.get(path)) as {
+    const raw = (await this.http.get("/memory")) as {
       memories?: unknown[];
       total?: number;
     };
-    const memories = ((raw.memories ?? []) as Record<string, unknown>[]).map(normaliseMemory);
-    return { memories, total: raw.total ?? memories.length };
+    const all = ((raw.memories ?? []) as Record<string, unknown>[]).map(normaliseMemory);
+    // The API stores every memory as a user memory; the type filter is applied
+    // here so it cannot silently return memories of another type.
+    const memories = type ? all.filter((memory) => memory.type === type) : all;
+    return { memories, total: memories.length };
   }
 
   /**
-   * Search memories semantically.
+   * Search saved memories by keyword. The API lists memories, so the match is
+   * made against their content and tags in the client.
    *
    * @example
    * ```ts
-   * const results = await client.memory.search({ query: "user's programming preferences" });
+   * const results = await client.memory.search({ query: "programming preferences" });
    * ```
    */
   async search(params: MemorySearchParams): Promise<MemoryListResponse> {
-    const raw = (await this.http.post("/memory/search", params, false)) as {
-      memories?: unknown[];
-      total?: number;
-    };
-    const memories = ((raw.memories ?? []) as Record<string, unknown>[]).map(normaliseMemory);
-    return { memories, total: raw.total ?? memories.length };
+    const { memories } = await this.list(params.type);
+    const query = params.query.trim().toLowerCase();
+    const limit = Math.min(Math.max(params.limit ?? 20, 1), 100);
+    const matches = query
+      ? memories.filter(
+          (memory) =>
+            memory.content.toLowerCase().includes(query) ||
+            (memory.tags ?? []).some((tag) => tag.toLowerCase().includes(query)),
+        )
+      : memories;
+    return { memories: matches.slice(0, limit), total: matches.length };
   }
 
   /**
@@ -87,7 +95,8 @@ export class Memory_ {
    */
   async add(params: MemoryCreateParams): Promise<Memory> {
     const raw = (await this.http.post("/memory", params, false)) as Record<string, unknown>;
-    return normaliseMemory(raw);
+    // The API answers { memory: {...} }.
+    return normaliseMemory((raw.memory as Record<string, unknown>) ?? raw);
   }
 
   /**
@@ -98,11 +107,17 @@ export class Memory_ {
   }
 
   /**
-   * Delete all memories (optionally filter by type).
+   * Delete all memories (optionally only those of one type). The API deletes
+   * every memory for a bare DELETE, so a typed clear removes the matching
+   * records one by one instead of wiping the rest.
    */
   async clear(type?: MemoryType): Promise<void> {
-    const path = type ? `/memory?type=${type}` : "/memory";
-    await this.http.delete(path);
+    if (!type) {
+      await this.http.delete("/memory");
+      return;
+    }
+    const { memories } = await this.list(type);
+    await Promise.all(memories.map((memory) => this.delete(memory.id)));
   }
 }
 

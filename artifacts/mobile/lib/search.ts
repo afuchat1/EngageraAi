@@ -1,7 +1,7 @@
 /**
- * Search lib — talks to Engagera's `search` Supabase edge function.
+ * Search lib — talks to Engagera's `search` API endpoint.
  *
- * The edge function aggregates results from free, keyless sources
+ * The API aggregates results from free, keyless sources
  * (DuckDuckGo, Bing News RSS, Google News RSS, curated outlet RSS feeds,
  * Bing image search, YouTube search) server-side, so no API key or
  * dedicated backend is needed here — same pattern as `chat.ts`.
