@@ -11,6 +11,7 @@
 - [Reasoning and AfuBot boundary](reasoning-afubot-separation.md) — chat reasoning is private and AfuBot live crawling is an explicit opt-in capability, never an implicit chat dependency.
 - [Private reasoning and crawl contract](private-reasoning-and-crawl-contract.md) — every final text answer, including post-tool answers, uses private reasoning; expose only safe crawl progress and sources; the public API never names a model vendor or provider.
 - [API and platform product boundary](api-platform-boundary.md) — API keys must bypass Supabase JWT gating and never inherit platform memories, settings, documents, or chat history.
+- [AfuChat plans bought from Engagera](afuchat-plans.md) — `/upgrade` spends Acoin through AfuChat's `purchase_subscription` RPC with the caller's JWT; one `user_subscriptions` row drives both apps' tier and AI allowance.
 - [AfuChat-only accounts](afuchat-only-accounts.md) — no sign-up anywhere: sign-in calls `/v1/auth/account-exists` and sends unregistered emails to afuchat.com/register; the API's signup route is removed.
 - [Worker-only API surface](worker-only-api-surface.md) — the Cloudflare Worker serves every `/v1/ai/*` route (admin, reviewer, dataset-export included); no Supabase Edge Function is in the request path.
 - [Auto-reasoning two-pass AfuBot pipeline](auto-reasoning-two-pass.md) — engagera-pro/engagera-auto use Pass 1 reasoning to decide if AfuBot is needed; <thinking> stripped from all client output.

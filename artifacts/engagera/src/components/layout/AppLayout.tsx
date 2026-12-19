@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import {
   MessageSquare, Book, LayoutDashboard, Activity, Settings, Menu, X,
-  ChevronLeft, ChevronRight, ShieldCheck, Zap,
+  ChevronLeft, ChevronRight, ShieldCheck, Zap, Crown,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
@@ -20,6 +20,7 @@ const NAV_ITEMS = [
   { href: "/docs",       label: "Docs",         icon: Book },
   { href: "/dashboard",  label: "Dashboard",    icon: LayoutDashboard },
   { href: "/usage",      label: "Usage",        icon: Activity },
+  { href: "/upgrade",    label: "Upgrade",      icon: Crown },
 ];
 
 const BOTTOM_ITEMS = [

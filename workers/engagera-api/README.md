@@ -72,6 +72,28 @@ table or balance is ever written. What a caller can use is
 - Guests have no AfuChat account, so they stay on the existing free rate limit
   instead of being charged.
 
+## Plans
+
+Plans are AfuChat's own subscriptions, bought with Acoin. The Worker never
+writes `user_subscriptions`, `profiles` or `acoin_transactions`; it calls
+AfuChat's `purchase_subscription` function with the caller's session, so the
+function runs as `auth.uid()` and does exactly what buying the plan inside
+AfuChat does — deduct the Acoin, activate the subscription, record the Acoin
+transaction and grant verification when the plan includes it.
+
+- `GET /v1/ai/plans` returns the active catalogue from
+  `public.subscription_plans` (name, Acoin price, duration, tier, features),
+  the account's current subscription and its Acoin balance.
+- `POST /v1/ai/plans/subscribe` takes `{ planId, replaceActive }` and buys or
+  switches a plan. A failed purchase is answered with `402 insufficient_acoin`
+  (with `required` and `current`), `409 subscription_active` or
+  `400 invalid_plan`, matching AfuChat's own messages.
+- Because the tier comes from `ai_current_tier` over `user_subscriptions`, the
+  same upgrade immediately raises the daily AI allowance the Engagera chat gets
+  from `get_ai_quota` — one plan, one expiry, both apps.
+- Plans need a signed-in platform session; the `anon` role cannot execute the
+  purchase function, and API keys cannot reach the route.
+
 ## Speed and web grounding
 
 - OpenRouter requests turn reasoning off (`reasoning: { enabled: false }`) except in `engagera-reason`, so the first token is not hidden behind seconds of hidden thinking. `OPENROUTER_FREE_LITE_MODEL` serves `engagera-lite` on the fastest free endpoint; `OPENROUTER_FREE_MODEL` serves the other modes.
