@@ -280,7 +280,7 @@ export const engageraAuth = {
     return { data: { subscription } };
   },
 
-  async signInWithPassword(credentials: { email: string; password: string }) {
+  async signInWithPassword(credentials: { identifier: string; password: string }) {
     try {
       const raw = await request<Record<string, unknown>>("/auth/login", {
         method: "POST",
@@ -295,12 +295,12 @@ export const engageraAuth = {
     }
   },
 
-  /** Whether the address already belongs to an account. null means it could not be checked. */
-  async isEmailRegistered(email: string): Promise<{ exists: boolean | null; error: Error | null }> {
+  /** Whether the email or AfuChat username already belongs to an account. null means it could not be checked. */
+  async isAccountRegistered(identifier: string): Promise<{ exists: boolean | null; error: Error | null }> {
     try {
       const result = await request<{ exists?: boolean }>("/auth/account-exists", {
         method: "POST",
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ identifier }),
       });
       return { exists: result?.exists === true, error: null };
     } catch (error) {

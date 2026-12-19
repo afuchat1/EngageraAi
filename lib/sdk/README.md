@@ -108,6 +108,11 @@ developer API calls do not read or write platform memories, settings,
 documents, or conversation history. Any application instructions or dataset
 context must be supplied and controlled by the developer's own environment.
 
+Your `system` messages are passed to the model exactly as sent, and the
+answer is returned exactly as the model produced it: no platform prompt is
+added, and no output is rewritten or filtered. Web research runs only when
+you ask for it with `useAfuBot: true`.
+
 ### Non-streaming
 
 ```ts

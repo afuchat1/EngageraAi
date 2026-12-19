@@ -2,8 +2,11 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { useLocation } from "wouter";
 import {
   Menu, Plus, Trash2, Image as ImageIcon, MessageSquare, Search,
-  UserCircle, ArrowUp, Loader2, Sparkles,
+  UserCircle, ArrowUp, Loader2, Sparkles, Zap,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useAlert } from "@/hooks/useAlert";
+import { formatCredits, useCredits } from "@/lib/credits";
 import { logoSrc } from "@/lib/assets";
 import {
   useListConversations,
@@ -95,6 +98,9 @@ export default function Landing() {
     path: "/",
   });
   const { user, displayName } = useAuth();
+  const alert = useAlert();
+  const queryClient = useQueryClient();
+  const { data: credits } = useCredits(Boolean(user));
   const [location, setLocation] = useLocation();
   const [conversationId, setConversationId] = useState<number | undefined>();
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
@@ -361,7 +367,20 @@ export default function Landing() {
     } catch (err: any) {
       streamClosedRef.current = true;
       const status = err?.status ?? err?.response?.status;
-      if (status === 429 || status === 403) {
+      if (status === 402) {
+        alert(err?.message ?? "Not enough credits for this request.", "error");
+        queryClient.invalidateQueries({ queryKey: ["credits"] });
+        setMessages(newMessages.slice(0, -1));
+      } else if (status === 429 && err?.data?.code === "ai_limit_reached") {
+        // The AfuChat plan's daily allowance is spent. Nothing runs until it
+        // resets at 00:00 UTC or the account moves to a higher plan.
+        alert(err?.message ?? "Your AfuChat AI limit is reached.", "error");
+        queryClient.invalidateQueries({ queryKey: ["credits"] });
+        setMessages(newMessages.slice(0, -1));
+      } else if (status === 503 && err?.data?.code === "ai_quota_unavailable") {
+        alert(err?.message ?? "Your AfuChat AI limit could not be checked.", "error");
+        setMessages(newMessages.slice(0, -1));
+      } else if (status === 429 || status === 403) {
         setMessages((prev) => prev.slice(0, assistantIndex - 1)); // remove user msg + placeholder
       } else if (!streamedAny) {
         setMessages(newMessages.slice(0, -1)); // remove user msg + empty placeholder
@@ -375,8 +394,11 @@ export default function Landing() {
       }
     } finally {
       setIsLoading(false);
+      // Every answer spends credits, so the balance shown is refreshed once
+      // the turn settles.
+      queryClient.invalidateQueries({ queryKey: ["credits"] });
     }
-  }, [input, isLoading, messages, conversationId, user, refetchConversations, setLocation]);
+  }, [input, isLoading, messages, conversationId, user, refetchConversations, setLocation, alert, queryClient]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -477,7 +499,21 @@ export default function Landing() {
           ))
         )}
       </div>
-      <div className="shrink-0 border-t border-white/[0.06] p-2">
+      <div className="shrink-0 border-t border-white/[0.06] p-2 space-y-1">
+        <button
+          onClick={() => {
+            setIsMobileSidebarOpen(false);
+            setLocation("/usage");
+          }}
+          aria-label="View credits"
+          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.06] text-white/80 hover:text-white hover:bg-white/[0.1] transition-colors"
+        >
+          <span className="flex items-center gap-2 text-[12.5px] font-semibold">
+            <Zap className="w-4 h-4 shrink-0" />
+            Credits
+          </span>
+          <span className="text-[13px] font-bold text-white">{formatCredits(credits?.balance.available)}</span>
+        </button>
         <button
           onClick={() => {
             setIsMobileSidebarOpen(false);
@@ -530,6 +566,14 @@ export default function Landing() {
                   <SidebarContent />
                 </SheetContent>
               </Sheet>
+              <button
+                onClick={() => setLocation("/usage")}
+                aria-label="View credits"
+                className="flex items-center gap-1.5 px-3 h-9 rounded-full border border-white/[0.18] bg-white/[0.06] text-[12.5px] font-semibold text-white/85 hover:text-white hover:bg-white/[0.12] transition-colors"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                {formatCredits(credits?.balance.available)}
+              </button>
               <button
                 onClick={handleNewChat}
                 aria-label="New chat"

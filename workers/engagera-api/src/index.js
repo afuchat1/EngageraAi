@@ -11,6 +11,7 @@ import {
   handleToolsGenerateRoute,
 } from "./chat.js";
 import { handleSearchRoute } from "./search.js";
+import { handlePlansRoute } from "./plans.js";
 import { handleAdminRoute, handleDatasetExportRoute, handleReviewerRoute } from "./admin.js";
 
 // Routes that are natively part of the AI namespace. Every other /v1/ai/*
@@ -96,6 +97,10 @@ export default {
     if (path === "/v1/ai/transcribe" || path === "/v1/ai/stt") {
       return handleTranscribeRoute(request, env);
     }
+    if (path === "/v1/plans" || path === "/v1/plans/subscribe") {
+      return handlePlansRoute(request, env, path);
+    }
+
     if (
       path.startsWith("/v1/users/") ||
       path.startsWith("/v1/account/") ||
@@ -104,6 +109,7 @@ export default {
       path.startsWith("/v1/documents") ||
       path.startsWith("/v1/developer/") ||
       path.startsWith("/v1/usage") ||
+      path.startsWith("/v1/credits") ||
       path.startsWith("/v1/dashboard/")
     ) {
       return handleDataRoute(request, env, path, url);

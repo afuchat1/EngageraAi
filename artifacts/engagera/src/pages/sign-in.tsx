@@ -10,7 +10,7 @@ import { useSEO } from "@/hooks/useSEO";
 const REGISTER_URL = "https://afuchat.com/register";
 const RESET_URL = "https://afuchat.com/reset-password";
 
-type Step = "email" | "password" | "unregistered";
+type Step = "identifier" | "password" | "unregistered";
 
 export default function SignIn() {
   useSEO({
@@ -19,27 +19,27 @@ export default function SignIn() {
     path: "/sign-in",
   });
 
-  const [step, setStep]               = useState<Step>("email");
-  const [email, setEmail]             = useState("");
+  const [step, setStep]               = useState<Step>("identifier");
+  const [identifier, setIdentifier]   = useState("");
   const [password, setPassword]       = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError]             = useState<string | null>(null);
   const [loading, setLoading]         = useState(false);
-  const { signIn, isEmailRegistered } = useAuth();
+  const { signIn, isAccountRegistered } = useAuth();
   const [, setLocation] = useLocation();
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
+  const handleIdentifierSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const address = email.trim();
-    if (!address) return;
+    const account = identifier.trim();
+    if (!account) return;
 
     setLoading(true);
-    const { exists, error: lookupError } = await isEmailRegistered(address);
+    const { exists, error: lookupError } = await isAccountRegistered(account);
     setLoading(false);
 
     if (lookupError || exists === null) {
-      setError("We couldn't check that email right now. Please try again.");
+      setError("We couldn't check that account right now. Please try again.");
       return;
     }
     if (!exists) {
@@ -57,7 +57,7 @@ export default function SignIn() {
     setError(null);
     setLoading(true);
 
-    const { error: authError } = await signIn(email.trim(), password);
+    const { error: authError } = await signIn(identifier.trim(), password);
     if (authError) {
       setError(authError.message);
       setLoading(false);
@@ -68,8 +68,8 @@ export default function SignIn() {
     setLocation(returnTo || "/dashboard");
   };
 
-  const backToEmail = () => {
-    setStep("email");
+  const backToIdentifier = () => {
+    setStep("identifier");
     setPassword("");
     setShowPassword(false);
     setError(null);
@@ -86,7 +86,7 @@ export default function SignIn() {
             </h1>
             <p className="text-sm font-medium text-white/50 mt-1 text-center">
               {step === "password"
-                ? email.trim()
+                ? identifier.trim()
                 : "Use your AfuChat account to continue"}
             </p>
           </div>
@@ -98,24 +98,26 @@ export default function SignIn() {
               </div>
             )}
 
-            {step === "email" && (
-              <form onSubmit={handleEmailSubmit} className="space-y-4">
+            {step === "identifier" && (
+              <form onSubmit={handleIdentifierSubmit} className="space-y-4">
                 <div className="space-y-1.5">
                   <label
                     className="text-xs font-mono uppercase tracking-wider font-semibold text-white/60"
-                    htmlFor="email"
+                    htmlFor="identifier"
                   >
-                    Email
+                    Email or username
                   </label>
                   <input
-                    id="email"
-                    type="email"
-                    autoComplete="email"
+                    id="identifier"
+                    type="text"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     autoFocus
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
                     className="w-full px-3 py-2.5 bg-white/[0.05] rounded-xl text-sm font-medium outline-none focus:bg-white/[0.08] transition-colors placeholder:text-white/25"
-                    placeholder="you@example.com"
+                    placeholder="you@example.com or username"
                     required
                   />
                 </div>
@@ -134,11 +136,11 @@ export default function SignIn() {
               <form onSubmit={handlePasswordSubmit} className="space-y-4">
                 <button
                   type="button"
-                  onClick={backToEmail}
+                  onClick={backToIdentifier}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/60 hover:text-white transition-colors"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  Use a different email
+                  Use a different account
                 </button>
 
                 <div className="space-y-1.5">
@@ -194,9 +196,9 @@ export default function SignIn() {
             {step === "unregistered" && (
               <div className="space-y-4">
                 <div className="space-y-1.5">
-                  <p className="text-sm font-bold text-white">No account for this email yet</p>
+                  <p className="text-sm font-bold text-white">No account for this email or username yet</p>
                   <p className="text-xs font-medium leading-relaxed text-white/55">
-                    Engagera accounts are created on AfuChat. Create one there with this email,
+                    Engagera accounts are created on AfuChat. Create one there with this email or username,
                     then come back and sign in.
                   </p>
                 </div>
@@ -212,11 +214,11 @@ export default function SignIn() {
 
                 <button
                   type="button"
-                  onClick={backToEmail}
+                  onClick={backToIdentifier}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/60 hover:text-white transition-colors"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  Use a different email
+                  Use a different account
                 </button>
               </div>
             )}

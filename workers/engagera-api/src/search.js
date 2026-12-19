@@ -1,4 +1,6 @@
 import { json, requireAuthenticatedUser } from "./platform.js";
+import { CREDIT_PRICING, chargeForCompletion, checkCredits } from "./credits.js";
+import { creditGateResponse } from "./credit-response.js";
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -602,10 +604,15 @@ async function fetchFinanceResults(query) {
   ];
 }
 
+// Only a search that reaches the engines is metered. Typing suggestions and
+// domain resolve/probe lookups are local work and stay free.
+const METERED_SEARCH_TYPES = new Set(["web", "images", "videos", "news", "finance"]);
+
 export async function handleSearchRoute(request, env, url) {
   if (request.method !== "GET") return json(request, { error: "Method not allowed" }, 405);
   const auth = await requireAuthenticatedUser(request, env);
   if (auth.response) return auth.response;
+  const principal = { type: "user", userId: auth.user.id };
 
   const type = url.searchParams.get("type") || "web";
   const query = (url.searchParams.get("q") || "").trim().slice(0, 200);
@@ -613,28 +620,55 @@ export async function handleSearchRoute(request, env, url) {
   if (type === "probe") return json(request, { url: query ? await probeDomain(query) : null });
   if (type !== "suggest" && !query) return json(request, { error: "Missing q" }, 400);
 
+  // A metered search is refused before the engines are called when the
+  // caller cannot pay for it.
+  const metered = METERED_SEARCH_TYPES.has(type);
+  if (metered) {
+    // The search endpoint is API surface, not the chat: it stays billed in
+    // credits even when the caller is signed in.
+    const creditCheck = await checkCredits(env, principal, CREDIT_PRICING.search, {
+      model: "engagera-search",
+      planMetered: false,
+    });
+    if (!creditCheck.ok) return creditGateResponse(request, creditCheck);
+  }
+
   try {
     if (type === "suggest") return json(request, { suggestions: await fetchSuggestions(query) });
-    if (type === "images") return json(request, { results: await fetchImageResults(query) });
-    if (type === "videos") return json(request, { results: await fetchVideoResults(query) });
-    if (type === "news") return json(request, { results: await fetchNewsResults(query) });
-    if (type === "finance") return json(request, { results: await fetchFinanceResults(query) });
-    const results = await fetchWebResults(query);
-    if (results.length) return json(request, { results });
-    // A product the engines have nothing on is still answered by its own site.
-    const official = await findOfficialSource(query).catch(() => null);
-    return json(request, {
-      results: official
-        ? [{
-          title: official.title,
-          url: official.url,
-          description: official.snippet,
-          age: null,
-          favicon: faviconFor(official.url),
-          thumbnail: null,
-        }]
-        : [],
-    });
+    let payload;
+    if (type === "images") payload = { results: await fetchImageResults(query) };
+    else if (type === "videos") payload = { results: await fetchVideoResults(query) };
+    else if (type === "news") payload = { results: await fetchNewsResults(query) };
+    else if (type === "finance") payload = { results: await fetchFinanceResults(query) };
+    else {
+      const results = await fetchWebResults(query);
+      if (results.length) payload = { results };
+      else {
+        // A product the engines have nothing on is still answered by its own site.
+        const official = await findOfficialSource(query).catch(() => null);
+        payload = {
+          results: official
+            ? [{
+              title: official.title,
+              url: official.url,
+              description: official.snippet,
+              age: null,
+              favicon: faviconFor(official.url),
+              thumbnail: null,
+            }]
+            : [],
+        };
+      }
+    }
+    if (metered) {
+      await chargeForCompletion(env, principal, {
+        model: "engagera-search",
+        credits: CREDIT_PRICING.search,
+        reason: "search",
+        planMetered: false,
+      });
+    }
+    return json(request, payload);
   } catch (error) {
     console.error("Engagera search request failed", String(error));
     return json(request, { error: "Search is temporarily unavailable" }, 502);

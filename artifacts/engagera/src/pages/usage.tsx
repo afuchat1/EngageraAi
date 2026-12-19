@@ -7,6 +7,7 @@ import {
 } from "recharts";
 import { format, subDays, parseISO, startOfDay, endOfDay, differenceInCalendarDays } from "date-fns";
 import { TrendingUp, Hash, ArrowRight, ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { formatCredits, useCredits } from "@/lib/credits";
 
 function toDateInputValue(d: Date) {
   return d.toISOString().slice(0, 10);
@@ -39,6 +40,7 @@ export default function Usage() {
 
   const { data: allRecords = [], isLoading: recordsLoading } = useGetUsage({ days: 90 });
   const { data: summary, isLoading: summaryLoading } = useGetUsageSummary();
+  const { data: credits, isLoading: creditsLoading } = useCredits();
 
   const from = startOfDay(new Date(fromDate + "T00:00:00"));
   const to   = endOfDay(new Date(toDate   + "T00:00:00"));
@@ -94,6 +96,37 @@ export default function Usage() {
           onChange={(e) => setToDate(e.target.value)}
           className="bg-white/[0.04] text-sm text-white/80 px-3 py-1.5 rounded-xl outline-none focus:bg-white/[0.07] transition-colors [color-scheme:dark]"
         />
+      </div>
+
+      {/* Credits — the AfuChat Acoin balance minus what Engagera has spent */}
+      <div className="rounded-2xl bg-white/[0.04] p-5 mb-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-[10px] font-mono uppercase tracking-widest text-white/35 mb-2">Credits available</p>
+            <p className="text-3xl font-light tracking-tight">
+              {creditsLoading ? "—" : formatCredits(credits?.balance.available)}
+            </p>
+            <p className="text-xs text-white/45 mt-1.5">
+              {formatCredits(credits?.balance.acoin)} Acoin in AfuChat
+              {" · "}
+              {formatCredits(credits?.balance.spent)} spent in Engagera
+            </p>
+            {credits?.aiQuota && (
+              <p className="text-xs font-bold text-white/60 mt-1.5">
+                {credits.aiQuota.plan} plan · {formatCredits(credits.aiQuota.remaining)} of{" "}
+                {formatCredits(credits.aiQuota.limit)} chat requests left today
+              </p>
+            )}
+          </div>
+          <p className="text-xs text-white/45 max-w-xs leading-relaxed">
+            1 credit = 1 Acoin.
+            {" "}{credits?.rateCard.creditsPerThousandTokens ?? 1} credit per 1,000 tokens,
+            {" "}{credits?.rateCard.imageGeneration ?? 10} per image,
+            {" "}{credits?.rateCard.transcription ?? 2} per transcription,
+            {" "}{credits?.rateCard.search ?? 1} per search.
+            AI requests stop when the balance runs out.
+          </p>
+        </div>
       </div>
 
       {/* Summary cards */}

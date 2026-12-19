@@ -42,6 +42,58 @@ Set API keys only as server-side Worker secrets. The free-tier flags are explici
 
 Vision and transcription are exposed only when a compatible free provider is configured. Image generation uses the keyless free image endpoint. Audio synthesis and video generation are not available.
 
+## Credits
+
+Every metered AI request is paid for from the caller's credits. A user's credits
+are their AfuChat Acoin balance (`public.profiles.acoin`): the Worker only reads
+that column and records its own spend in `engagera_credit_ledger`, so no AfuChat
+table or balance is ever written. What a caller can use is
+`acoin − SUM(engagera_credit_ledger.charged)`.
+
+- Rate card: 1 credit = 1 Acoin, 1 credit per 1,000 tokens (rounded up, minimum 1
+  per request), 10 per image, 2 per transcription, 1 per web/image/video/news/
+  finance search. It lives in `src/credits.js`.
+- Preflight: `checkCredits` reads `engagera_credit_summary` before any provider is
+  called and answers `402 insufficient_credits` with the balance, the required
+  amount and the same `code`, so an unaffordable request spends no capacity and
+  the caller knows to top up Acoin and retry. The refused attempt is written to
+  `engagera_credit_ledger` with `charged = 0` and `reason = 'denied'`, so every
+  call is recorded even when it is stopped.
+- Charge: `chargeForCompletion` is the single place every metered endpoint
+  (chat, tools, image, transcription, search) ends up. It writes the usage record
+  to `engagera_usage_records` and then calls `engagera_charge_credits`, which
+  takes a per-account advisory lock and clamps the charge to the credits actually
+  left, so concurrent requests cannot overspend.
+- Guests and `GET /models` are not metered; typing suggestions and domain
+  resolve/probe are local work and stay free. Data routes (conversations, memory,
+  documents, usage) are storage, not AI usage, so they are not charged.
+- `GET /v1/ai/credits` returns the balance, the rate card and the last ten charges
+  to both platform sessions and API keys.
+- Guests have no AfuChat account, so they stay on the existing free rate limit
+  instead of being charged.
+
+## Plans
+
+Plans are AfuChat's own subscriptions, bought with Acoin. The Worker never
+writes `user_subscriptions`, `profiles` or `acoin_transactions`; it calls
+AfuChat's `purchase_subscription` function with the caller's session, so the
+function runs as `auth.uid()` and does exactly what buying the plan inside
+AfuChat does — deduct the Acoin, activate the subscription, record the Acoin
+transaction and grant verification when the plan includes it.
+
+- `GET /v1/ai/plans` returns the active catalogue from
+  `public.subscription_plans` (name, Acoin price, duration, tier, features),
+  the account's current subscription and its Acoin balance.
+- `POST /v1/ai/plans/subscribe` takes `{ planId, replaceActive }` and buys or
+  switches a plan. A failed purchase is answered with `402 insufficient_acoin`
+  (with `required` and `current`), `409 subscription_active` or
+  `400 invalid_plan`, matching AfuChat's own messages.
+- Because the tier comes from `ai_current_tier` over `user_subscriptions`, the
+  same upgrade immediately raises the daily AI allowance the Engagera chat gets
+  from `get_ai_quota` — one plan, one expiry, both apps.
+- Plans need a signed-in platform session; the `anon` role cannot execute the
+  purchase function, and API keys cannot reach the route.
+
 ## Speed and web grounding
 
 - OpenRouter requests turn reasoning off (`reasoning: { enabled: false }`) except in `engagera-reason`, so the first token is not hidden behind seconds of hidden thinking. `OPENROUTER_FREE_LITE_MODEL` serves `engagera-lite` on the fastest free endpoint; `OPENROUTER_FREE_MODEL` serves the other modes.

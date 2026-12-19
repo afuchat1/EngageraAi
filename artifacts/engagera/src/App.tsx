@@ -18,6 +18,7 @@ import ForgotPassword from "./pages/forgot-password";
 import ResetPassword from "./pages/reset-password";
 import Dashboard from "./pages/dashboard";
 import Usage from "./pages/usage";
+import Upgrade from "./pages/upgrade";
 import Docs from "./pages/docs";
 import Settings from "./pages/settings";
 import AdminOverview from "./pages/admin/overview";
@@ -143,6 +144,7 @@ function Router() {
       <Route path="/reset-password" component={ResetPassword} />
       <Route path="/dashboard"><ProtectedRoute component={Dashboard} /></Route>
       <Route path="/usage"><ProtectedRoute component={Usage} /></Route>
+      <Route path="/upgrade"><ProtectedRoute component={Upgrade} /></Route>
       <Route path="/settings"><ProtectedRoute component={Settings} /></Route>
       <Route path="/admin"><AdminRoute component={AdminOverview} /></Route>
       <Route path="/admin/platform"><AdminRoute component={AdminPlatform} /></Route>
