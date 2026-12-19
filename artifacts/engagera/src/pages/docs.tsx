@@ -169,7 +169,7 @@ const SECTION_IDS = [
   "afubot", "afubot-search", "afubot-response",
   "chat", "chat-response", "chat-examples",
   "streaming", "streaming-events",
-  "api-keys-endpoint", "usage-endpoint", "errors",
+  "api-keys-endpoint", "usage-endpoint", "credits", "errors",
   "sdks", "sdk-install", "sdk-afubot", "sdk-chat",
 ];
 
@@ -225,6 +225,7 @@ export default function Docs() {
     { href: "#streaming", label: "Streaming" },
     { href: "#api-keys-endpoint", label: "API Keys" },
     { href: "#usage-endpoint", label: "Usage" },
+    { href: "#credits", label: "Credits" },
     { href: "#errors", label: "Errors" },
     { href: "#sdks", label: "SDK (@afuchat1/engagera)" },
     { href: "#release-notes", label: "Release Notes" },
@@ -276,6 +277,7 @@ export default function Docs() {
               <TocLink href="#streaming-events" sub>Event types</TocLink>
               <TocLink href="#api-keys-endpoint">API Keys</TocLink>
               <TocLink href="#usage-endpoint">Usage</TocLink>
+              <TocLink href="#credits">Credits</TocLink>
               <TocLink href="#errors">Error Codes</TocLink>
               <TocLink href="#sdks">SDK · @afuchat1/engagera</TocLink>
               <TocLink href="#sdk-install" sub>Installation</TocLink>
@@ -625,6 +627,47 @@ print(data["message"]["content"])`} />
 }`} />
             </Section>
 
+            {/* Credits */}
+            <Section id="credits" title="Credits" icon={Zap}>
+              <p className="text-white/60 text-sm leading-relaxed mb-4">
+                Every AI request is paid for from your credits. Your credits are your AfuChat Acoin balance — the same balance you already have on AfuChat — minus what Engagera has charged, so nothing needs to be topped up twice. A request is refused with <code className="font-mono text-xs bg-white/10 px-1 py-0.5 rounded">402 insufficient_credits</code> before any model runs when the balance cannot cover it.
+              </p>
+              <div className="rounded-xl border border-white/10 overflow-hidden mb-5">
+                <div className="px-4 py-3 bg-white/[0.03] border-b border-white/10">
+                  <p className="text-xs font-medium text-white/60">Rate card — 1 credit = 1 Acoin</p>
+                </div>
+                {[
+                  { item: "Chat & tools text", price: "1 credit per 1,000 tokens (rounded up, minimum 1)" },
+                  { item: "Image generation", price: "10 credits per image" },
+                  { item: "Transcription", price: "2 credits per request" },
+                ].map((row) => (
+                  <div key={row.item} className="flex flex-wrap gap-2 justify-between px-4 py-3 border-b border-white/[0.06] last:border-0">
+                    <p className="text-sm text-white/80 font-medium">{row.item}</p>
+                    <p className="text-xs text-white/45 font-mono">{row.price}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center gap-3 mb-3">
+                <Badge variant="get">GET</Badge>
+                <code className="text-sm font-mono text-white/70">/credits</code>
+              </div>
+              <CodeBlock language="bash" code={`curl "${AI_BASE_URL}/credits" \\
+  -H "x-engagera-api-key: YOUR_ENGAGERA_API_KEY"`} />
+              <CodeBlock language="json" code={`{
+  "balance": { "acoin": 500, "spent": 20, "available": 480 },
+  "rateCard": {
+    "unit": "acoin",
+    "creditsPerThousandTokens": 1,
+    "minimumPerRequest": 1,
+    "imageGeneration": 10,
+    "transcription": 2
+  },
+  "recent": [
+    { "cost": 2, "charged": 2, "reason": "chat", "model": "engagera-pro" }
+  ]
+}`} />
+            </Section>
+
             {/* Errors */}
             <Section id="errors" title="Error Codes" icon={AlertCircle}>
               <p className="text-white/60 text-sm leading-relaxed mb-5">
@@ -637,6 +680,7 @@ print(data["message"]["content"])`} />
                 {[
                   { code: "400", name: "Bad Request", body: "The request body is malformed or missing required fields." },
                   { code: "401", name: "Unauthorized", body: "Your API key is missing, invalid, or has been revoked." },
+                  { code: "402", name: "Payment Required", body: "Not enough credits for this request. Top up Acoin on AfuChat, then retry." },
                   { code: "403", name: "Forbidden", body: "The request is not permitted for your account tier." },
                   { code: "429", name: "Rate Limited", body: "The request was throttled. Please retry shortly." },
                   { code: "500", name: "Server Error", body: "Something went wrong on our end. Retrying after a short delay usually resolves this." },

@@ -1,6 +1,12 @@
 import { authenticateChatRequest, corsHeaders, dbRequest, json } from "./platform.js";
 import { fetchPageContents, fetchReferenceSummary, findOfficialSource, searchWeb } from "./search.js";
 import { fetchFreeCompletion, freeProviderAvailability, getFreeProviders } from "./providers.js";
+import {
+  CREDIT_PRICING,
+  chargeForCompletion,
+  checkCredits,
+  estimateCredits,
+} from "./credits.js";
 
 // A long answer can stream for minutes, so the ceiling is generous; a provider
 // that stops sending is caught by the stall watchdog below instead of by a
@@ -610,6 +616,16 @@ async function persistCompletion(env, principal, conversation, query, content, m
       },
     }).catch(() => null);
   }
+  // Every metered answer is paid for from the account's credits. The charge
+  // uses the real token counts (or the flat image price) and is clamped to the
+  // balance still left, so it can never go below zero.
+  await chargeForCompletion(env, principal, {
+    model,
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    credits: usage.credits,
+    reason: usage.reason || "chat",
+  });
   if (principal.type === "api_key") {
     await fetch(
       `${String(env.SUPABASE_URL).replace(/\/+$/, "")}/rest/v1/rpc/engagera_increment_api_key_usage`,
@@ -639,6 +655,26 @@ function ownerFields(principal) {
 /** Every public failure names Engagera only — never a provider or a model. */
 function publicError(request, status, code, message, headers = {}) {
   return json(request, { error: message, code }, status, headers);
+}
+
+/**
+ * A metered request only runs when the caller can pay for it. The balance
+ * itself is the AfuChat Acoin balance minus Engagera spend, so the caller is
+ * told exactly what they have and what the request needs.
+ */
+function creditGateResponse(request, check) {
+  if (check.reason === "unavailable") {
+    return json(request, {
+      error: "Your credit balance is temporarily unavailable. Please retry shortly.",
+      code: "credits_unavailable",
+    }, 503, { "Retry-After": "5" });
+  }
+  return json(request, {
+    error: `Not enough credits for this request. You have ${check.balance.available} credits and it needs about ${check.required}. Add Acoin in AfuChat to top up, then try again.`,
+    code: "insufficient_credits",
+    balance: check.balance,
+    required: check.required,
+  }, 402);
 }
 
 const RATE_LIMIT_STATUSES = new Set([402, 429]);
@@ -1139,6 +1175,8 @@ export async function handleTranscribeRoute(request, env) {
   }
   const limited = checkAiRateLimit(request, auth.principal);
   if (limited) return limited;
+  const creditCheck = await checkCredits(env, auth.principal, CREDIT_PRICING.transcription);
+  if (!creditCheck.ok) return creditGateResponse(request, creditCheck);
 
   const maxBytes = 25 * 1024 * 1024;
   const declaredLength = Number(request.headers.get("Content-Length"));
@@ -1155,7 +1193,14 @@ export async function handleTranscribeRoute(request, env) {
       const result = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
         audio: Array.from(new Uint8Array(audio.bytes)),
       });
-      if (typeof result?.text === "string") return json(request, { text: result.text.trim() });
+      if (typeof result?.text === "string") {
+        await chargeForCompletion(env, auth.principal, {
+          model: "engagera-voice",
+          credits: CREDIT_PRICING.transcription,
+          reason: "transcription",
+        });
+        return json(request, { text: result.text.trim() });
+      }
     } catch (error) {
       console.warn("Cloudflare free transcription was unavailable", String(error));
     }
@@ -1180,6 +1225,11 @@ export async function handleTranscribeRoute(request, env) {
       });
       if (response.ok) {
         const result = await response.json().catch(() => ({}));
+        await chargeForCompletion(env, auth.principal, {
+          model: "engagera-voice",
+          credits: CREDIT_PRICING.transcription,
+          reason: "transcription",
+        });
         return json(request, { text: typeof result.text === "string" ? result.text.trim() : "" });
       }
       if ([402, 429].includes(response.status)) {
@@ -1212,10 +1262,22 @@ export async function handleToolsGenerateRoute(request, env) {
   if (parsed.error) return json(request, { error: parsed.error }, 400);
   const body = parsed.value || {};
   const type = typeof body.type === "string" ? body.type : "";
-  // Reading the catalogue is free; generation requests count against the limit.
+  // Reading the catalogue is free; generation requests count against the limit
+  // and are paid for from the caller's credits.
   if (type !== "models") {
     const limited = checkAiRateLimit(request, auth.principal);
     if (limited) return limited;
+    const promptText = type === "text"
+      ? (Array.isArray(body.messages) ? body.messages : [])
+          .map((message) => typeof message?.content === "string" ? message.content : "")
+          .join(" ")
+      : typeof body.prompt === "string" ? body.prompt : "";
+    const creditCheck = await checkCredits(env, auth.principal, estimateCredits({
+      model: typeof body.model === "string" ? body.model : "engagera-pro",
+      promptText,
+      image: type === "image",
+    }));
+    if (!creditCheck.ok) return creditGateResponse(request, creditCheck);
   }
 
   if (type === "models") {
@@ -1240,6 +1302,11 @@ export async function handleToolsGenerateRoute(request, env) {
         enhance: body.enhance,
         negative_prompt: body.negative_prompt,
       }, request.signal);
+      await chargeForCompletion(env, auth.principal, {
+        model: "engagera-image",
+        credits: CREDIT_PRICING.image,
+        reason: "image",
+      });
       return json(request, {
         url,
         prompt,
@@ -1294,6 +1361,16 @@ export async function handleToolsGenerateRoute(request, env) {
       headers.set("Content-Type", "text/event-stream; charset=utf-8");
       headers.set("Cache-Control", "no-cache, no-transform");
       headers.set("X-Accel-Buffering", "no");
+      // A streamed tool answer is charged from its estimate, since its tokens
+      // are forwarded without being counted.
+      await chargeForCompletion(env, auth.principal, {
+        model: publicModel,
+        credits: estimateCredits({
+          model: publicModel,
+          promptText: allMessages.map((message) => message.content).join(" "),
+        }),
+        reason: "tools",
+      });
       return new Response(publicSseStream(upstream, callerControlled), { status: 200, headers });
     }
     const data = await upstream.json().catch(() => null);
@@ -1317,6 +1394,12 @@ export async function handleToolsGenerateRoute(request, env) {
     }
     const promptTokens = Number(data?.usage?.prompt_tokens) || Math.ceil(allMessages.map((message) => message.content).join("").length / 4);
     const completionTokens = Number(data?.usage?.completion_tokens) || Math.ceil(content.length / 4);
+    await chargeForCompletion(env, auth.principal, {
+      model: publicModel,
+      inputTokens: promptTokens,
+      outputTokens: completionTokens,
+      reason: "tools",
+    });
     return json(request, {
       id: crypto.randomUUID(),
       object: "chat.completion",
@@ -1386,6 +1469,16 @@ export async function handleChatRoute(request, env) {
   if (!callerControlled && SENSITIVE_DATA_PATTERN.test(userText) && /\bremember\b/i.test(userText)) {
     return json(request, { error: "For your safety, do not send passwords, API keys, or other secrets in chat." }, 400);
   }
+
+  // Credits are checked before any provider is called, so a request that
+  // cannot be paid for costs the caller nothing and Engagera no capacity.
+  const imageRequested = IMAGE_REQUEST_PATTERN.test(userText) || model === "engagera-image";
+  const creditCheck = await checkCredits(
+    env,
+    principal,
+    estimateCredits({ model, promptText: userText, image: imageRequested }),
+  );
+  if (!creditCheck.ok) return creditGateResponse(request, creditCheck);
   const requestedConversation = await validateConversation(request, env, principal, body.conversationId);
   if (requestedConversation.response) return requestedConversation.response;
 
@@ -1440,7 +1533,7 @@ export async function handleChatRoute(request, env) {
           userText,
           content,
           "engagera-image",
-          { inputTokens: 0, outputTokens: 0 },
+          { inputTokens: 0, outputTokens: 0, credits: CREDIT_PRICING.image, reason: "image" },
           null,
         );
       } catch (error) {

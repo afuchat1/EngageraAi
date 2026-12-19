@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import worker from "../src/index.js";
+import { creditStub } from "./support/credits.mjs";
 
 // PostgREST rejects a bulk insert whose rows carry different keys
 // (PGRST102 "All object keys must match"), which is what silently stopped
@@ -32,6 +33,8 @@ test("chat completion saves both messages with identical keys", async () => {
   let messageRows = null;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname.endsWith("/auth/v1/user")) return response({ id: "verified-user" });
     if (url.hostname === "api.groq.com") {
       return response({
@@ -76,6 +79,8 @@ test("conversation creation saves messages with identical keys", async () => {
   let messageRows = null;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname.endsWith("/auth/v1/user")) return response({ id: "verified-user" });
     if (url.pathname.endsWith("/rest/v1/engagera_conversations")) {
       return response([{ id: 12, title: "New conversation", model: "engagera-pro", message_count: 2 }], 201);

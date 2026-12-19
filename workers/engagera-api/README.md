@@ -42,6 +42,27 @@ Set API keys only as server-side Worker secrets. The free-tier flags are explici
 
 Vision and transcription are exposed only when a compatible free provider is configured. Image generation uses the keyless free image endpoint. Audio synthesis and video generation are not available.
 
+## Credits
+
+Every metered AI request is paid for from the caller's credits. A user's credits
+are their AfuChat Acoin balance (`public.profiles.acoin`): the Worker only reads
+that column and records its own spend in `engagera_credit_ledger`, so no AfuChat
+table or balance is ever written. What a caller can use is
+`acoin − SUM(engagera_credit_ledger.charged)`.
+
+- Rate card: 1 credit = 1 Acoin, 1 credit per 1,000 tokens (rounded up, minimum 1
+  per request), 10 per image, 2 per transcription. It lives in `src/credits.js`.
+- Preflight: `checkCredits` reads `engagera_credit_summary` before any provider is
+  called and answers `402 insufficient_credits` with the balance and the required
+  amount, so an unaffordable request spends no capacity.
+- Charge: `chargeForCompletion` runs after the answer and calls
+  `engagera_charge_credits`, which takes a per-account advisory lock and clamps
+  the charge to the credits actually left, so concurrent requests cannot overspend.
+- `GET /v1/ai/credits` returns the balance, the rate card and the last ten charges
+  to both platform sessions and API keys.
+- Guests have no AfuChat account, so they stay on the existing free rate limit
+  instead of being charged.
+
 ## Speed and web grounding
 
 - OpenRouter requests turn reasoning off (`reasoning: { enabled: false }`) except in `engagera-reason`, so the first token is not hidden behind seconds of hidden thinking. `OPENROUTER_FREE_LITE_MODEL` serves `engagera-lite` on the fastest free endpoint; `OPENROUTER_FREE_MODEL` serves the other modes.

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import worker from "../src/index.js";
+import { creditStub } from "./support/credits.mjs";
 
 const originalFetch = globalThis.fetch;
 
@@ -56,6 +57,8 @@ test("a legacy client may send its API key as a bearer token", async () => {
   const keyLookups = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname === "/rest/v1/engagera_api_keys") {
       keyLookups.push(url);
       return jsonResponse([{ id: 12, user_id: "owner-1", is_active: true }]);
@@ -79,6 +82,8 @@ test("a legacy client may send its API key as a bearer token", async () => {
 test("the bearer scheme is matched case-insensitively", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname === "/rest/v1/engagera_api_keys") {
       return jsonResponse([{ id: 12, user_id: "owner-1", is_active: true }]);
     }
@@ -107,6 +112,8 @@ test("the sign-in check reports an email that has an account", async () => {
   const lookups = [];
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
+    const credit = creditStub(url);
+    if (credit) return credit;
     lookups.push(url);
     if (url.pathname === "/auth/v1/admin/users") {
       return jsonResponse({ users: [{ id: "user-1", email: "Member@Example.com" }] });
@@ -126,6 +133,8 @@ test("the sign-in check reports an email that has an account", async () => {
 test("the sign-in check reports an email with no account", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname === "/auth/v1/admin/users") {
       return jsonResponse({ users: [{ id: "user-1", email: "someone@example.com" }] });
     }
@@ -175,6 +184,8 @@ test("the API can no longer create an account", async () => {
 test("an auth-service outage is not reported as an expired session", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname.endsWith("/auth/v1/user")) return jsonResponse({ message: "rate limited" }, 429);
     throw new Error(`unexpected request: ${url}`);
   };
@@ -195,6 +206,8 @@ test("an auth-service outage is not reported as an expired session", async () =>
 test("a rejected token is still reported as an invalid session", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname.endsWith("/auth/v1/user")) return jsonResponse({ message: "token is expired" }, 401);
     throw new Error(`unexpected request: ${url}`);
   };
@@ -216,6 +229,8 @@ test("an API key never reaches the platform frontend's own data", async () => {
   let platformDataRequested = false;
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname === "/rest/v1/engagera_api_keys") {
       return jsonResponse([{ id: 12, user_id: "owner-1", is_active: true }]);
     }
@@ -244,6 +259,8 @@ test("API-key chat is stateless and never recorded as a platform chat", async ()
   const dbCalls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    const credit = creditStub(url);
+    if (credit) return credit;
     dbCalls.push(`${init.method || "GET"} ${url.pathname}${url.search}`);
     if (url.pathname === "/rest/v1/engagera_api_keys") {
       return jsonResponse([{ id: 12, user_id: "owner-1", is_active: true }]);
@@ -290,6 +307,8 @@ test("the tools text route streams when the caller asks with Accept", async () =
   let providerBody = null;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname === "/rest/v1/engagera_api_keys") {
       return jsonResponse([{ id: 12, user_id: "owner-1", is_active: true }]);
     }

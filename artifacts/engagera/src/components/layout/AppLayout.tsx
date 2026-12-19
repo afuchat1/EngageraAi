@@ -2,10 +2,11 @@ import React, { useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import {
   MessageSquare, Book, LayoutDashboard, Activity, Settings, Menu, X,
-  ChevronLeft, ChevronRight, ShieldCheck,
+  ChevronLeft, ChevronRight, ShieldCheck, Zap,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+import { formatCredits, useCredits } from "@/lib/credits";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { logoSrc } from "@/lib/assets";
 
@@ -57,6 +58,7 @@ export default function AppLayout({ children, title }: AppLayoutProps) {
   const [location] = useLocation();
   const { user } = useAuth();
   const { isAdmin } = useIsAdmin();
+  const { data: credits } = useCredits(Boolean(user));
   const navItems = isAdmin
     ? [...NAV_ITEMS, { href: "/admin", label: "Admin", icon: ShieldCheck }]
     : NAV_ITEMS;
@@ -116,6 +118,28 @@ export default function AppLayout({ children, title }: AppLayoutProps) {
           ))}
         </div>
 
+        {/* Credits: the AfuChat Acoin balance minus Engagera spend */}
+        {user && (
+          <div className="px-2 pb-1">
+            <Link href="/usage">
+              <div
+                title="Credits"
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white/[0.06] text-white/80 hover:text-white hover:bg-white/[0.1] transition-colors ${
+                  collapsed ? "justify-center" : ""
+                }`}
+              >
+                <Zap className="w-4 h-4 shrink-0" />
+                {!collapsed && (
+                  <>
+                    <span className="text-sm font-medium flex-1">Credits</span>
+                    <span className="text-sm font-bold text-white">{formatCredits(credits?.balance.available)}</span>
+                  </>
+                )}
+              </div>
+            </Link>
+          </div>
+        )}
+
         {/* Collapse toggle */}
         <div className={`p-2 flex ${collapsed ? "justify-center" : "justify-end"}`}>
           <button
@@ -173,6 +197,17 @@ export default function AppLayout({ children, title }: AppLayoutProps) {
                     </Link>
                   ))}
                 </div>
+                {user && (
+                  <Link href="/usage" onClick={() => setMobileOpen(false)}>
+                    <div className="mt-2 flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-white/[0.06] text-white/80">
+                      <span className="flex items-center gap-3 text-sm font-medium">
+                        <Zap className="w-4 h-4" />
+                        Credits
+                      </span>
+                      <span className="text-sm font-bold text-white">{formatCredits(credits?.balance.available)}</span>
+                    </div>
+                  </Link>
+                )}
                 {user && (
                   <div className="mt-3 px-3 py-2">
                     <p className="text-xs text-white/30 truncate">{user.email}</p>

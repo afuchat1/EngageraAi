@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import worker from "../src/index.js";
+import { creditStub } from "./support/credits.mjs";
 
 const originalFetch = globalThis.fetch;
 
@@ -47,6 +48,8 @@ function completeUpstream() {
 function mockUpstream(bodies, answer = completeUpstream) {
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname === "/rest/v1/engagera_api_keys") {
       return jsonResponse([{ id: 12, user_id: "owner-1", is_active: true }]);
     }

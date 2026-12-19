@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import worker from "../src/index.js";
+import { creditStub } from "./support/credits.mjs";
 
 const env = {
   SUPABASE_URL: "https://project.invalid",
@@ -42,6 +43,8 @@ test("rejects caller-supplied identity and scopes usage to the verified token", 
   const requests = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     requests.push({ url, init });
     if (url.pathname.endsWith("/auth/v1/user")) return response({ id: "verified-user" });
     if (url.pathname.endsWith("/rest/v1/engagera_usage_records")) return response([]);
@@ -67,6 +70,8 @@ test("returns 401 for protected data without contacting PostgREST", async () => 
   let dataRequestMade = false;
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname.endsWith("/auth/v1/user")) return response({ message: "invalid token" }, 401);
     if (url.pathname.includes("/rest/v1/")) dataRequestMade = true;
     throw new Error("unexpected network request");
@@ -84,6 +89,8 @@ test("returns 401 for protected data without contacting PostgREST", async () => 
 test("returns dashboard stats in the API contract shape", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname.endsWith("/auth/v1/user")) return response({ id: "verified-user" });
     if (url.pathname.endsWith("/rest/v1/engagera_usage_records")) {
       if (url.searchParams.has("limit")) {
@@ -169,6 +176,8 @@ test("turns a non-streaming provider answer into SSE for a streaming caller", as
   const calls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     calls.push({ url, init });
     if (url.hostname === "text.pollinations.ai") {
       // Pollinations rejects streaming requests, so it is asked for one
@@ -221,6 +230,8 @@ test("does not fall back to a paid provider when the free provider is rate limit
   const calls = [];
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     calls.push(url.hostname);
     if (url.hostname === "text.pollinations.ai") {
       return response({ error: "free quota reached" }, 402);
@@ -252,6 +263,8 @@ test("retries Pollinations once when its free limit resets within a few seconds"
   let providerCalls = 0;
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.hostname === "text.pollinations.ai") {
       providerCalls += 1;
       if (providerCalls === 1) {
@@ -339,6 +352,8 @@ test("routes free image generation through the Worker and returns inline image d
   let providerHeaders;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.hostname === "image.pollinations.ai") {
       providerUrl = url;
       providerHeaders = init.headers;
@@ -371,6 +386,8 @@ test("does not proxy transcription to a paid provider", async () => {
   let called = false;
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname.endsWith("/auth/v1/user")) return response({ id: "verified-user" });
     called = true;
     throw new Error("transcription must not call a paid provider");
@@ -392,6 +409,8 @@ test("returns a clear error when no free transcription provider is configured", 
   let providerCalled = false;
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname.endsWith("/auth/v1/user")) return response({ id: "verified-user" });
     providerCalled = true;
     throw new Error(`unexpected provider request: ${url.hostname}`);
@@ -413,6 +432,8 @@ test("uses transcription only when a free-tier provider is explicitly enabled", 
   let transcriptionRequest;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.pathname.endsWith("/auth/v1/user")) return response({ id: "verified-user" });
     if (url.hostname === "api.groq.com" && url.pathname.endsWith("/audio/transcriptions")) {
       transcriptionRequest = { url, init };
@@ -446,6 +467,8 @@ test("falls through only configured free providers before returning chat output"
   const calls = [];
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     calls.push(url.hostname);
     if (url.pathname.endsWith("/auth/v1/user")) return response({ id: "verified-user" });
     if (url.hostname === "api.groq.com") {
@@ -499,6 +522,8 @@ test("falls through only configured free providers before returning chat output"
 test("answers identity questions itself instead of calling a model", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.hostname === "project.invalid") return response([], 201);
     throw new Error(`unexpected provider call: ${url.hostname}`);
   };
@@ -523,6 +548,8 @@ test("answers a capability question with a model instead of the identity script"
   const calls = [];
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     calls.push(url.hostname);
     if (url.hostname === "text.pollinations.ai") {
       return response({
@@ -554,6 +581,8 @@ test("answers a capability question with a model instead of the identity script"
 test("removes a model's own vendor identity from its answer", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.hostname === "text.pollinations.ai") {
       return response({
         model: "nvidia/nemotron-3.5-lightning",
@@ -586,6 +615,8 @@ test("removes a model's own vendor identity from its answer", async () => {
 test("keeps third-party facts about model vendors accurate", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.hostname === "text.pollinations.ai") {
       return response({
         choices: [{
@@ -616,6 +647,8 @@ test("keeps third-party facts about model vendors accurate", async () => {
 test("does not forward provider metadata from the tools text endpoint", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.hostname === "text.pollinations.ai") {
       return response({
         id: "gen-secret",
@@ -644,6 +677,8 @@ test("does not forward provider metadata from the tools text endpoint", async ()
 test("streams only answer text from the tools endpoint", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.hostname === "text.pollinations.ai") {
       return new Response([
         'data: {"model":"nvidia/x","choices":[{"delta":{"role":"assistant"}}]}',
@@ -671,6 +706,8 @@ test("stops provider fallback when the request itself is rejected", async () => 
   const calls = [];
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     calls.push(url.hostname);
     if (url.hostname === "api.groq.com") return response({ error: "messages must not be empty" }, 400);
     throw new Error(`unexpected fallback: ${url.hostname}`);
@@ -697,6 +734,8 @@ test("limits how fast one guest can spend capacity", async () => {
   let providerCalls = 0;
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.hostname === "text.pollinations.ai") {
       providerCalls += 1;
       return response({ error: "quota" }, 402);
@@ -721,6 +760,8 @@ test("limits how fast one guest can spend capacity", async () => {
 test("never names a model vendor or provider in public responses", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(input);
+    const credit = creditStub(url);
+    if (credit) return credit;
     if (url.hostname === "text.pollinations.ai") return response({ error: "quota" }, 402);
     throw new Error(`unexpected URL: ${url.href}`);
   };

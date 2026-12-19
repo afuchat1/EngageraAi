@@ -1,3 +1,5 @@
+import { creditRateCard, getCreditSummary } from "./credits.js";
+
 const PRODUCT_ORIGIN = "https://engagera.afuchat.com";
 const DEFAULT_SETTINGS = {
   custom_system_prompt: "",
@@ -376,7 +378,7 @@ function validGuestId(value) {
 // Data an API key may reach: its own usage accounting and the keys it manages.
 // Every other data route is platform frontend data (chat history, memories,
 // documents, settings, dashboard) and stays session-only.
-const API_KEY_DATA_ROUTES = new Set(["usage", "developer"]);
+const API_KEY_DATA_ROUTES = new Set(["usage", "developer", "credits"]);
 
 async function authForData(request, env, { allowGuest = false, allowApiKey = false } = {}) {
   // An API key is a developer credential for the API, not a platform session:
@@ -845,6 +847,39 @@ async function handleUsage(request, env, userId, pathParts, url) {
   })));
 }
 
+/**
+ * The caller's credits: the AfuChat Acoin balance, what Engagera has charged
+ * so far, what is left, the published rate card and the latest charges.
+ */
+async function handleCredits(request, env, userId) {
+  if (request.method !== "GET") return json(request, { error: "Method not allowed" }, 405);
+  let balance;
+  try {
+    balance = await getCreditSummary(env, userId);
+  } catch (error) {
+    console.error("Engagera credit summary failed", String(error));
+    return json(request, { error: "Credit balance is temporarily unavailable." }, 503, { "Retry-After": "5" });
+  }
+  if (!balance) return json(request, { error: "Credit balance is temporarily unavailable." }, 503);
+  const recent = await dbRequest(
+    env,
+    `engagera_credit_ledger?select=cost,charged,reason,model,input_tokens,output_tokens,created_at&${ownedFilter(userId)}&order=created_at.desc&limit=10`,
+  ).catch(() => null);
+  return json(request, {
+    balance,
+    rateCard: creditRateCard(),
+    recent: (Array.isArray(recent?.data) ? recent.data : []).map((row) => ({
+      cost: Number(row.cost) || 0,
+      charged: Number(row.charged) || 0,
+      reason: row.reason,
+      model: row.model,
+      inputTokens: Number(row.input_tokens) || 0,
+      outputTokens: Number(row.output_tokens) || 0,
+      createdAt: row.created_at,
+    })),
+  });
+}
+
 async function handleSettings(request, env, userId) {
   if (request.method === "GET") {
     const result = await dbRequest(
@@ -915,6 +950,7 @@ export async function handleDataRoute(request, env, pathname, url) {
   if (route === "documents") return handleDocuments(request, env, userId, rest);
   if (route === "developer" && rest[0] === "api-keys") return handleDeveloperKeys(request, env, userId, rest.slice(1), url);
   if (route === "usage") return handleUsage(request, env, userId, rest, url);
+  if (route === "credits") return handleCredits(request, env, userId);
   if (route === "dashboard" && rest[0] === "stats" && request.method === "GET") {
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const [usage, recent, keys] = await Promise.all([

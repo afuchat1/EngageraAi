@@ -104,6 +104,7 @@ export default {
       path.startsWith("/v1/documents") ||
       path.startsWith("/v1/developer/") ||
       path.startsWith("/v1/usage") ||
+      path.startsWith("/v1/credits") ||
       path.startsWith("/v1/dashboard/")
     ) {
       return handleDataRoute(request, env, path, url);
