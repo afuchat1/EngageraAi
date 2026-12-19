@@ -277,8 +277,9 @@ function validateMessages(request, body) {
       return { error: json(request, { error: "The message history is too large" }, 413) };
     }
     const messageText = textContent(content);
-    // Client-supplied system prompts are not trusted; the Worker adds its own.
-    if (item.role !== "system" && (messageText.trim() || hasImageContent([{ content }]))) {
+    // System messages are carried here and only dropped for platform sessions,
+    // where the Worker supplies its own. A developer's API key keeps its own.
+    if (messageText.trim() || hasImageContent([{ content }])) {
       messages.push({ role: item.role, content });
     }
   }
@@ -839,7 +840,7 @@ function sseResponse(request, upstream, info) {
       };
       const emitVisible = (chunk) => {
         if (!chunk) return;
-        const clean = scrubIdentity(chunk);
+        const clean = info.passthrough ? chunk : scrubIdentity(chunk);
         if (!clean) return;
         fullContent += clean;
         emit({ type: "token", content: clean });
@@ -880,7 +881,10 @@ function sseResponse(request, upstream, info) {
             continue;
           }
           const delta = parsed.choices?.[0]?.delta?.content;
-          if (typeof delta === "string") filterReasoning(delta);
+          if (typeof delta === "string") {
+            if (info.passthrough) emitVisible(delta);
+            else filterReasoning(delta);
+          }
           if (typeof parsed.choices?.[0]?.finish_reason === "string") {
             finishReason = parsed.choices[0].finish_reason;
           }
@@ -1016,7 +1020,7 @@ function textStreamResponse(request, content, { model, conversationId }) {
  * Re-emits an upstream SSE answer as bare OpenAI content chunks, so provider
  * model names, ids and fingerprints in the original frames stay server-side.
  */
-function publicSseStream(upstream) {
+function publicSseStream(upstream, passthrough = false) {
   const reader = upstream.body.getReader();
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
@@ -1032,7 +1036,7 @@ function publicSseStream(upstream) {
     try {
       const parsed = JSON.parse(payload);
       const content = parsed.choices?.[0]?.delta?.content;
-      return typeof content === "string" ? scrubIdentity(content) : "";
+      return typeof content === "string" ? (passthrough ? content : scrubIdentity(content)) : "";
     } catch {
       return "";
     }
@@ -1202,6 +1206,8 @@ export async function handleToolsGenerateRoute(request, env) {
     return json(request, { error: "Engagera authentication is temporarily unavailable" }, 503);
   }
   if (auth.response) return auth.response;
+  // A developer's own API key is passed straight through, exactly as in chat.
+  const callerControlled = auth.principal.type === "api_key";
   const parsed = await readJsonBody(request);
   if (parsed.error) return json(request, { error: parsed.error }, 400);
   const body = parsed.value || {};
@@ -1258,13 +1264,17 @@ export async function handleToolsGenerateRoute(request, env) {
       return json(request, { error: "A user message is required" }, 400);
     }
     const system = typeof body.system === "string" ? body.system.slice(0, 4_000) : "";
-    const allMessages = [
-      {
-        role: "system",
-        content: [BASE_POLICY, currentDateLine(), system].filter(Boolean).join("\n\n"),
-      },
-      ...messages.filter((message) => message.role !== "system"),
-    ];
+    // A developer API key keeps its own messages and system prompt untouched;
+    // only the platform's own callers get the platform policy.
+    const allMessages = callerControlled
+      ? [...messages, ...(system ? [{ role: "system", content: system }] : [])]
+      : [
+          {
+            role: "system",
+            content: [BASE_POLICY, currentDateLine(), system].filter(Boolean).join("\n\n"),
+          },
+          ...messages.filter((message) => message.role !== "system"),
+        ];
     const stream = wantsEventStream(request, body);
     const modelAlias = typeof body.model === "string" ? body.model : "engagera-pro";
     const providers = getFreeProviders(env, { modelAlias });
@@ -1284,11 +1294,13 @@ export async function handleToolsGenerateRoute(request, env) {
       headers.set("Content-Type", "text/event-stream; charset=utf-8");
       headers.set("Cache-Control", "no-cache, no-transform");
       headers.set("X-Accel-Buffering", "no");
-      return new Response(publicSseStream(upstream), { status: 200, headers });
+      return new Response(publicSseStream(upstream, callerControlled), { status: 200, headers });
     }
     const data = await upstream.json().catch(() => null);
     const rawContent = data?.choices?.[0]?.message?.content;
-    const content = typeof rawContent === "string" ? scrubIdentityFinal(rawContent) : "";
+    const content = typeof rawContent === "string"
+      ? (callerControlled ? rawContent : scrubIdentityFinal(rawContent))
+      : "";
     if (!content.trim()) {
       return publicError(request, 502, "service_unavailable",
         "Engagera could not complete this answer. Please retry.");
@@ -1343,12 +1355,18 @@ export async function handleChatRoute(request, env) {
   }
   if (auth.response) return auth.response;
   const principal = auth.principal;
+  // A developer's own API key is passed straight through: their messages,
+  // their system prompt and the model's answer are never rewritten, filtered
+  // or replaced by the platform.
+  const callerControlled = principal.type === "api_key";
   const limited = checkAiRateLimit(request, principal);
   if (limited) return limited;
   const model = typeof body.model === "string" && MODELS.some((item) => item.id === body.model)
     ? body.model
     : "engagera-pro";
-  const messages = validated.messages.slice(-40);
+  const messages = validated.messages
+    .filter((message) => callerControlled || message.role !== "system")
+    .slice(-40);
   const visionRequested = model === "engagera-vision" || hasImageContent(messages);
   const providers = getFreeProviders(env, { vision: visionRequested, modelAlias: model });
   if (visionRequested && providers.length === 0) {
@@ -1365,15 +1383,16 @@ export async function handleChatRoute(request, env) {
 
   const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
   const userText = lastUserMessage ? textContent(lastUserMessage.content).trim() : "";
-  if (SENSITIVE_DATA_PATTERN.test(userText) && /\bremember\b/i.test(userText)) {
+  if (!callerControlled && SENSITIVE_DATA_PATTERN.test(userText) && /\bremember\b/i.test(userText)) {
     return json(request, { error: "For your safety, do not send passwords, API keys, or other secrets in chat." }, 400);
   }
   const requestedConversation = await validateConversation(request, env, principal, body.conversationId);
   if (requestedConversation.response) return requestedConversation.response;
 
   // Identity questions are answered by Engagera itself: no provider call, no
-  // chance for a model to name its vendor, and no capacity spent.
-  if (isIdentityProbe(userText)) {
+  // chance for a model to name its vendor, and no capacity spent. A developer
+  // API key always reaches its own model with its own prompt.
+  if (!callerControlled && isIdentityProbe(userText)) {
     const usage = {
       inputTokens: Math.ceil(userText.length / 4),
       outputTokens: Math.ceil(IDENTITY_ANSWER.length / 4),
@@ -1439,9 +1458,10 @@ export async function handleChatRoute(request, env) {
     }
   }
 
+  // A developer API call researches only when it explicitly asks to.
   const wantsSearch = body.useAfuBot === true ||
     body.afubot === true ||
-    needsLiveResearch(userText, model);
+    (!callerControlled && needsLiveResearch(userText, model));
   // Search and account lookups run together, so the answer waits for the
   // slowest of them rather than for their sum.
   const [sources, privateContext, documentContext] = await Promise.all([
@@ -1455,6 +1475,12 @@ export async function handleChatRoute(request, env) {
     : "";
   const contextHint = typeof body.contextHint === "string" ? body.contextHint.trim().slice(0, 8_000) : "";
   const agent = typeof body.agent === "string" ? AGENT_PROMPTS[body.agent] : "";
+  // The only system text a developer call receives is the context it asked
+  // for; the platform's own policy and mode prompts stay out of its way.
+  const callerContext = [
+    contextHint ? `User-provided conversation context:\n${contextHint}` : "",
+    searchContext,
+  ].filter(Boolean).join("\n\n");
   const systemPrompt = [
     BASE_POLICY,
     currentDateLine(),
@@ -1471,10 +1497,12 @@ export async function handleChatRoute(request, env) {
     documentContext,
     searchContext,
   ].filter(Boolean).join("\n\n");
-  const providerMessages = [
-    { role: "system", content: systemPrompt },
-    ...messages.filter((message) => message.role !== "system"),
-  ];
+  const providerMessages = callerControlled
+    ? [...messages, ...(callerContext ? [{ role: "system", content: callerContext }] : [])]
+    : [
+        { role: "system", content: systemPrompt },
+        ...messages.filter((message) => message.role !== "system"),
+      ];
   const promptText = providerMessages.map((message) => textContent(message.content)).join("\n");
   const wantsStream = body.stream !== false;
   const controller = new AbortController();
@@ -1508,6 +1536,7 @@ export async function handleChatRoute(request, env) {
       promptText,
       searchInfo,
       searchRequested: wantsSearch,
+      passthrough: callerControlled,
       cleanup,
       // The provider that stalled is skipped, so the retry cannot repeat the
       // same truncated answer.
@@ -1522,7 +1551,8 @@ export async function handleChatRoute(request, env) {
         if (!retry.upstream) return null;
         const data = await retry.upstream.json().catch(() => null);
         const content = data?.choices?.[0]?.message?.content;
-        return typeof content === "string" && content.trim() ? scrubIdentityFinal(content) : null;
+        if (typeof content !== "string" || !content.trim()) return null;
+        return callerControlled ? content : scrubIdentityFinal(content);
       },
     });
     return response;
@@ -1531,7 +1561,9 @@ export async function handleChatRoute(request, env) {
   cleanup();
   const data = await upstream.json().catch(() => null);
   const rawContent = data?.choices?.[0]?.message?.content;
-  const content = typeof rawContent === "string" ? scrubIdentityFinal(rawContent) : "";
+  const content = typeof rawContent === "string"
+    ? (callerControlled ? rawContent : scrubIdentityFinal(rawContent))
+    : "";
   if (!content.trim()) {
     return publicError(request, 502, "service_unavailable",
       "Engagera could not complete this answer. Please retry.");
