@@ -24,12 +24,12 @@ export function useAuth() {
     return () => subscription.unsubscribe();
   }, []);
 
-  const signIn = async (email: string, password: string) => {
-    return engageraAuth.signInWithPassword({ email, password });
+  const signIn = async (identifier: string, password: string) => {
+    return engageraAuth.signInWithPassword({ identifier, password });
   };
 
-  const isEmailRegistered = async (email: string) => {
-    return engageraAuth.isEmailRegistered(email);
+  const isAccountRegistered = async (identifier: string) => {
+    return engageraAuth.isAccountRegistered(identifier);
   };
 
   const signOut = async () => {
@@ -59,7 +59,7 @@ export function useAuth() {
     avatarUrl,
     displayName,
     signIn,
-    isEmailRegistered,
+    isAccountRegistered,
     signOut,
     resetPasswordForEmail,
     updatePassword,

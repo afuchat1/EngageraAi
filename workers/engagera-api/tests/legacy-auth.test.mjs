@@ -155,7 +155,8 @@ test("the sign-in check rejects a malformed email without asking auth", async ()
     throw new Error("no request expected");
   };
 
-  const response = await worker.fetch(accountExistsRequest("not-an-email"), env);
+  // A bare word is now a username, so only an unusable identifier is rejected.
+  const response = await worker.fetch(accountExistsRequest("not an email"), env);
 
   assert.equal(response.status, 400);
   assert.equal(called, false);

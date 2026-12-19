@@ -114,6 +114,60 @@ async function accountExists(env, email) {
   throw new Error("account lookup exceeded its page limit");
 }
 
+// AfuChat usernames live in public.profiles.handle, unique per lower(handle).
+// A sign-in identifier is either an email address or one of those handles.
+const HANDLE_PATTERN = /^[a-z0-9._-]{2,32}$/i;
+
+function signInIdentifier(body) {
+  const value = typeof body.identifier === "string"
+    ? body.identifier
+    : typeof body.email === "string"
+      ? body.email
+      : "";
+  return value.trim();
+}
+
+// A username may be written with a leading @, so only a value that has an "@"
+// somewhere other than the start is treated as an email address.
+function isEmailIdentifier(value) {
+  return !value.startsWith("@") && value.includes("@");
+}
+
+function isValidHandle(value) {
+  return HANDLE_PATTERN.test(value.replace(/^@+/, ""));
+}
+
+/** The account email behind an AfuChat handle, or null when no profile has it. */
+async function emailForHandle(env, handle) {
+  const result = await dbRequest(
+    env,
+    `profiles?select=id&handle=ilike.${encodeURIComponent(handle)}&limit=1`,
+  );
+  if (!result.response.ok) throw new Error(`username lookup failed with ${result.response.status}`);
+  const profile = Array.isArray(result.data) ? result.data[0] : null;
+  if (!profile?.id) return null;
+  const response = await fetch(
+    `${getSupabaseUrl(env)}/auth/v1/admin/users/${encodeURIComponent(profile.id)}`,
+    { headers: serviceHeaders(env) },
+  );
+  if (!response.ok) throw new Error(`account lookup failed with ${response.status}`);
+  const user = await response.json().catch(() => null);
+  const email = typeof user?.email === "string" ? user.email.trim().toLowerCase() : "";
+  return email || null;
+}
+
+/**
+ * Resolves what a person typed into the sign-in field to an account email:
+ * an address is used as-is, a username is looked up on AfuChat. null means no
+ * account matches.
+ */
+async function resolveSignInEmail(env, identifier) {
+  if (isEmailIdentifier(identifier)) return identifier.toLowerCase();
+  const handle = identifier.replace(/^@+/, "");
+  if (!HANDLE_PATTERN.test(handle)) return null;
+  return emailForHandle(env, handle);
+}
+
 async function verifiedUser(request, env) {
   const token = bearerToken(request);
   if (!token) return { response: json(request, { error: "Authentication required" }, 401) };
@@ -200,22 +254,47 @@ export async function handleAuthRoute(request, env, pathname) {
   // sign-in screen tell an unregistered visitor to register there first; it
   // never creates a user.
   if (pathname === "/v1/auth/account-exists" && request.method === "POST") {
-    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    const identifier = signInIdentifier(body);
+    if (!identifier) return json(request, { error: "An email address or username is required" }, 400);
+    if (isEmailIdentifier(identifier) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
       return json(request, { error: "A valid email address is required" }, 400);
     }
+    if (!isEmailIdentifier(identifier) && !isValidHandle(identifier)) {
+      return json(request, { error: "A valid email address or username is required" }, 400);
+    }
     try {
-      return json(request, { exists: await accountExists(env, email) });
+      const exists = isEmailIdentifier(identifier)
+        ? await accountExists(env, identifier.toLowerCase())
+        : Boolean(await resolveSignInEmail(env, identifier));
+      return json(request, { exists });
     } catch (error) {
       console.error("Engagera account lookup failed", String(error));
-      return json(request, { error: "Could not check that email right now. Please try again." }, 503);
+      return json(request, { error: "Could not check that account right now. Please try again." }, 503);
     }
   }
 
   if (pathname === "/v1/auth/login" && request.method === "POST") {
-    const email = typeof body.email === "string" ? body.email.trim() : "";
+    const identifier = signInIdentifier(body);
     const password = typeof body.password === "string" ? body.password : "";
-    if (!email || !password) return json(request, { error: "Email and password are required" }, 400);
+    if (!identifier || !password) {
+      return json(request, { error: "Email or username and password are required" }, 400);
+    }
+    let email;
+    try {
+      email = await resolveSignInEmail(env, identifier);
+    } catch (error) {
+      console.error("Engagera sign-in lookup failed", String(error));
+      return json(request, { error: "The authentication service is temporarily unavailable. Please retry." }, 503);
+    }
+    // Unknown username: answer exactly like a wrong password, so this route
+    // cannot be used to tell which usernames exist.
+    if (!email) {
+      return json(request, {
+        code: 400,
+        error_code: "invalid_credentials",
+        msg: "Invalid login credentials",
+      }, 400);
+    }
     const result = await callAuth(env, "token?grant_type=password", {
       method: "POST",
       body: { email, password },
