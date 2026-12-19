@@ -624,8 +624,11 @@ export async function handleSearchRoute(request, env, url) {
   // caller cannot pay for it.
   const metered = METERED_SEARCH_TYPES.has(type);
   if (metered) {
+    // The search endpoint is API surface, not the chat: it stays billed in
+    // credits even when the caller is signed in.
     const creditCheck = await checkCredits(env, principal, CREDIT_PRICING.search, {
       model: "engagera-search",
+      planMetered: false,
     });
     if (!creditCheck.ok) return creditGateResponse(request, creditCheck);
   }
@@ -662,6 +665,7 @@ export async function handleSearchRoute(request, env, url) {
         model: "engagera-search",
         credits: CREDIT_PRICING.search,
         reason: "search",
+        planMetered: false,
       });
     }
     return json(request, payload);

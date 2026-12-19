@@ -1,9 +1,14 @@
 // Engagera credits.
 //
-// A user's credits are their AfuChat Acoin balance (public.profiles.acoin).
-// Engagera never writes to an AfuChat table: it only reads that balance and
-// records its own spend in engagera_credit_ledger. What a caller can use is
-// therefore always "Acoin balance − everything Engagera has charged".
+// Credits bill the developer API: a caller's credits are their AfuChat Acoin
+// balance (public.profiles.acoin). Engagera never writes to an AfuChat table:
+// it only reads that balance and records its own spend in
+// engagera_credit_ledger. What a caller can use is therefore always
+// "Acoin balance − everything Engagera has charged".
+//
+// The signed-in Engagera chat is not billed in credits. It runs on the
+// account's AfuChat AI plan allowance instead (see ai-quota.js), exactly as
+// AfuChat's own chat does, so an active plan is enough to keep chatting.
 
 // 1 credit == 1 Acoin. The rate card is deliberately simple and public.
 export const CREDIT_PRICING = {
@@ -185,8 +190,12 @@ export async function recordDeniedRequest(env, principal, { model = null, requir
  * reason it must not run. Guests are not metered here — they have no account
  * balance and stay on the existing free rate limit.
  */
-export async function checkCredits(env, principal, required, { model = null } = {}) {
-  if (!meteredPrincipal(principal)) return { ok: true };
+export async function checkCredits(env, principal, required, {
+  model = null,
+  // The signed-in chat is metered by the AfuChat plan, not by credits.
+  planMetered = principal?.type === "user",
+} = {}) {
+  if (!meteredPrincipal(principal) || planMetered) return { ok: true };
   let summary;
   try {
     summary = await getCreditSummary(env, principal.userId);
@@ -213,9 +222,13 @@ export async function chargeForCompletion(env, principal, {
   outputTokens = 0,
   credits,
   reason = "chat",
+  // Usage is always recorded, but a signed-in chat is paid for by the AfuChat
+  // plan allowance and never charged to the Acoin balance.
+  planMetered = principal?.type === "user",
 }) {
   if (!meteredPrincipal(principal)) return null;
   await recordUsageRecord(env, principal, { model, inputTokens, outputTokens });
+  if (planMetered) return null;
   const cost = Number(credits) > 0 ? Number(credits) : creditsForTokens(inputTokens, outputTokens);
   try {
     return await chargeCredits(env, {

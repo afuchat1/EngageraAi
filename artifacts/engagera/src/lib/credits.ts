@@ -29,8 +29,20 @@ export interface CreditCharge {
   createdAt: string;
 }
 
+export interface AiQuota {
+  allowed: boolean;
+  tier: string;
+  plan: string;
+  used: number;
+  limit: number;
+  remaining: number;
+  resetsAt: string;
+}
+
 export interface CreditSummary {
   balance: CreditBalance;
+  /** The chat's AfuChat plan allowance; null for API keys and guests. */
+  aiQuota?: AiQuota | null;
   rateCard: CreditRateCard;
   recent: CreditCharge[];
 }

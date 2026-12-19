@@ -1,4 +1,5 @@
 import { creditRateCard, getCreditSummary } from "./credits.js";
+import { getAfuChatQuota } from "./ai-quota.js";
 
 const PRODUCT_ORIGIN = "https://engagera.afuchat.com";
 const DEFAULT_SETTINGS = {
@@ -861,12 +862,19 @@ async function handleCredits(request, env, userId) {
     return json(request, { error: "Credit balance is temporarily unavailable." }, 503, { "Retry-After": "5" });
   }
   if (!balance) return json(request, { error: "Credit balance is temporarily unavailable." }, 503);
+  // The chat's daily allowance is AfuChat's, so it is read with the caller's
+  // own session (auth.uid()) and never from a cached copy.
+  const token = bearerToken(request);
+  const aiQuota = token
+    ? await getAfuChatQuota(env, { type: "user", token }).catch(() => null)
+    : null;
   const recent = await dbRequest(
     env,
     `engagera_credit_ledger?select=cost,charged,reason,model,input_tokens,output_tokens,created_at&${ownedFilter(userId)}&order=created_at.desc&limit=10`,
   ).catch(() => null);
   return json(request, {
     balance,
+    aiQuota,
     rateCard: creditRateCard(),
     recent: (Array.isArray(recent?.data) ? recent.data : []).map((row) => ({
       cost: Number(row.cost) || 0,

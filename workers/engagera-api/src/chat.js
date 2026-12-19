@@ -7,7 +7,8 @@ import {
   checkCredits,
   estimateCredits,
 } from "./credits.js";
-import { creditGateResponse } from "./credit-response.js";
+import { creditGateResponse, quotaGateResponse } from "./credit-response.js";
+import { consumeAfuChatQuota } from "./ai-quota.js";
 
 // A long answer can stream for minutes, so the ceiling is generous; a provider
 // that stops sending is caught by the stall watchdog below instead of by a
@@ -1147,6 +1148,8 @@ export async function handleTranscribeRoute(request, env) {
     model: "engagera-voice",
   });
   if (!creditCheck.ok) return creditGateResponse(request, creditCheck);
+  const quotaCheck = await consumeAfuChatQuota(env, auth.principal, { feature: "transcription" });
+  if (!quotaCheck.ok) return quotaGateResponse(request, quotaCheck);
 
   const maxBytes = 25 * 1024 * 1024;
   const declaredLength = Number(request.headers.get("Content-Length"));
@@ -1249,6 +1252,10 @@ export async function handleToolsGenerateRoute(request, env) {
       image: type === "image",
     }), { model: modelAlias });
     if (!creditCheck.ok) return creditGateResponse(request, creditCheck);
+    const quotaCheck = await consumeAfuChatQuota(env, auth.principal, {
+      feature: type === "image" ? "image" : "tools",
+    });
+    if (!quotaCheck.ok) return quotaGateResponse(request, quotaCheck);
   }
 
   if (type === "models") {
@@ -1451,6 +1458,17 @@ export async function handleChatRoute(request, env) {
     { model },
   );
   if (!creditCheck.ok) return creditGateResponse(request, creditCheck);
+
+  // The Engagera chat spends the account's AfuChat AI allowance, exactly as
+  // AfuChat's own chat does: a free account gets 10 requests a day, Pro 200,
+  // Standard and Platinum 1,000,000, and nothing runs once the day's limit is
+  // reached. Developer API keys are billed in Acoin credits instead and are
+  // deliberately not counted here.
+  const quotaCheck = await consumeAfuChatQuota(env, principal, {
+    feature: imageRequested ? "image" : "chat",
+  });
+  if (!quotaCheck.ok) return quotaGateResponse(request, quotaCheck);
+
   const requestedConversation = await validateConversation(request, env, principal, body.conversationId);
   if (requestedConversation.response) return requestedConversation.response;
 

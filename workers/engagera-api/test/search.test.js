@@ -5,6 +5,9 @@ import worker from "../src/index.js";
 const env = {
   SUPABASE_URL: "https://project.example",
   SUPABASE_ANON_KEY: "anon-test-key",
+  // A signed-in search is metered, so the Worker needs the service role for
+  // its credit RPCs (mocked below).
+  SUPABASE_SERVICE_ROLE_KEY: "service-test-key",
 };
 
 async function withFetchMock(mock, run) {
@@ -35,6 +38,14 @@ test("Worker-owned web search returns parsed real result links", async () => {
     const url = String(input);
     if (url.endsWith("/auth/v1/user")) {
       return Response.json({ id: "user-1" });
+    }
+    // A signed-in search is metered, so the funded account's credit RPCs
+    // answer; this test is about parsing results, not billing.
+    if (url.endsWith("/rpc/engagera_credit_summary")) {
+      return Response.json({ acoin: 1_000, spent: 0, available: 1_000 });
+    }
+    if (url.endsWith("/rpc/engagera_charge_credits")) {
+      return Response.json({ ok: true, charged: 1 });
     }
     if (url.startsWith("https://www.bing.com/search?")) {
       return new Response(`
@@ -71,6 +82,14 @@ test("results that do not mention the query's subject are dropped", async () => 
     const url = String(input);
     if (url.endsWith("/auth/v1/user")) {
       return Response.json({ id: "user-1" });
+    }
+    // A signed-in search is metered, so the funded account's credit RPCs
+    // answer; this test is about parsing results, not billing.
+    if (url.endsWith("/rpc/engagera_credit_summary")) {
+      return Response.json({ acoin: 1_000, spent: 0, available: 1_000 });
+    }
+    if (url.endsWith("/rpc/engagera_charge_credits")) {
+      return Response.json({ ok: true, charged: 1 });
     }
     if (url.startsWith("https://www.bing.com/search?")) {
       // What Bing actually answered for a small product: unrelated pages.

@@ -111,6 +111,12 @@ export default function Usage() {
               {" · "}
               {formatCredits(credits?.balance.spent)} spent in Engagera
             </p>
+            {credits?.aiQuota && (
+              <p className="text-xs font-bold text-white/60 mt-1.5">
+                {credits.aiQuota.plan} plan · {formatCredits(credits.aiQuota.remaining)} of{" "}
+                {formatCredits(credits.aiQuota.limit)} chat requests left today
+              </p>
+            )}
           </div>
           <p className="text-xs text-white/45 max-w-xs leading-relaxed">
             1 credit = 1 Acoin.

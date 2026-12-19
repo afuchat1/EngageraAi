@@ -371,6 +371,15 @@ export default function Landing() {
         alert(err?.message ?? "Not enough credits for this request.", "error");
         queryClient.invalidateQueries({ queryKey: ["credits"] });
         setMessages(newMessages.slice(0, -1));
+      } else if (status === 429 && err?.data?.code === "ai_limit_reached") {
+        // The AfuChat plan's daily allowance is spent. Nothing runs until it
+        // resets at 00:00 UTC or the account moves to a higher plan.
+        alert(err?.message ?? "Your AfuChat AI limit is reached.", "error");
+        queryClient.invalidateQueries({ queryKey: ["credits"] });
+        setMessages(newMessages.slice(0, -1));
+      } else if (status === 503 && err?.data?.code === "ai_quota_unavailable") {
+        alert(err?.message ?? "Your AfuChat AI limit could not be checked.", "error");
+        setMessages(newMessages.slice(0, -1));
       } else if (status === 429 || status === 403) {
         setMessages((prev) => prev.slice(0, assistantIndex - 1)); // remove user msg + placeholder
       } else if (!streamedAny) {
