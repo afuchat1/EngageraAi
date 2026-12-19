@@ -11,6 +11,7 @@ export const CREDIT_PRICING = {
   minimumPerRequest: 1,
   image: 10,
   transcription: 2,
+  search: 1,
   // A preflight estimate assumes an ordinary answer's length; the charge after
   // a finished request uses the real token counts.
   expectedOutputTokens: 800,
@@ -23,6 +24,7 @@ export function creditRateCard() {
     minimumPerRequest: CREDIT_PRICING.minimumPerRequest,
     imageGeneration: CREDIT_PRICING.image,
     transcription: CREDIT_PRICING.transcription,
+    search: CREDIT_PRICING.search,
   };
 }
 
@@ -71,6 +73,27 @@ async function rpc(env, name, body) {
   return response.json().catch(() => null);
 }
 
+/** Inserts one Engagera-owned row. AfuChat tables are never written. */
+async function insertRow(env, table, row) {
+  const base = supabaseBase(env);
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!base || !key) throw new Error("Supabase is not configured");
+  const response = await fetch(`${base}/rest/v1/${table}`, {
+    method: "POST",
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify(row),
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error(`${table} insert failed`), { status: response.status });
+  }
+  return true;
+}
+
 /** The account's AfuChat balance, Engagera spend and the credits left to use. */
 export async function getCreditSummary(env, userId) {
   if (!userId) return null;
@@ -107,12 +130,62 @@ export async function chargeCredits(env, {
   });
 }
 
+/** Every metered call leaves a usage record, whether or not it is billed. */
+export async function recordUsageRecord(env, principal, {
+  model = null,
+  inputTokens = 0,
+  outputTokens = 0,
+}) {
+  if (!meteredPrincipal(principal)) return null;
+  const input = Math.max(0, Math.round(Number(inputTokens) || 0));
+  const output = Math.max(0, Math.round(Number(outputTokens) || 0));
+  try {
+    await insertRow(env, "engagera_usage_records", {
+      user_id: principal.userId,
+      ...(principal.type === "api_key" ? { api_key_id: principal.apiKeyId } : {}),
+      // `model` is NOT NULL in the table; every caller names its model.
+      model: model || "engagera",
+      input_tokens: input,
+      output_tokens: output,
+      total_tokens: input + output,
+    });
+    return true;
+  } catch (error) {
+    console.error("Engagera usage record failed", String(error));
+    return null;
+  }
+}
+
+/**
+ * A refused request is still recorded in the ledger (cost charged: 0), so the
+ * account can see every attempt that was stopped for lack of credits.
+ */
+export async function recordDeniedRequest(env, principal, { model = null, required = 0 } = {}) {
+  if (!meteredPrincipal(principal)) return null;
+  try {
+    await insertRow(env, "engagera_credit_ledger", {
+      user_id: principal.userId,
+      api_key_id: principal.type === "api_key" ? principal.apiKeyId : null,
+      cost: Math.max(0, Math.round(Number(required) || 0)),
+      charged: 0,
+      reason: "denied",
+      model,
+      input_tokens: 0,
+      output_tokens: 0,
+    });
+    return true;
+  } catch (error) {
+    console.error("Engagera denied request record failed", String(error));
+    return null;
+  }
+}
+
 /**
  * Preflight: may this caller start the request? Returns { ok: true } or the
  * reason it must not run. Guests are not metered here — they have no account
  * balance and stay on the existing free rate limit.
  */
-export async function checkCredits(env, principal, required) {
+export async function checkCredits(env, principal, required, { model = null } = {}) {
   if (!meteredPrincipal(principal)) return { ok: true };
   let summary;
   try {
@@ -123,12 +196,17 @@ export async function checkCredits(env, principal, required) {
   }
   if (!summary) return { ok: false, reason: "unavailable" };
   if (summary.available < required) {
+    await recordDeniedRequest(env, principal, { model, required });
     return { ok: false, reason: "insufficient", balance: summary, required };
   }
   return { ok: true, balance: summary };
 }
 
-/** Charges a finished request. A failure is logged, never shown to the caller. */
+/**
+ * Records and charges a finished request. Every metered endpoint goes through
+ * here, so a completed call always leaves a usage record and a ledger charge.
+ * A failure is logged, never shown to the caller.
+ */
 export async function chargeForCompletion(env, principal, {
   model,
   inputTokens = 0,
@@ -137,6 +215,7 @@ export async function chargeForCompletion(env, principal, {
   reason = "chat",
 }) {
   if (!meteredPrincipal(principal)) return null;
+  await recordUsageRecord(env, principal, { model, inputTokens, outputTokens });
   const cost = Number(credits) > 0 ? Number(credits) : creditsForTokens(inputTokens, outputTokens);
   try {
     return await chargeCredits(env, {

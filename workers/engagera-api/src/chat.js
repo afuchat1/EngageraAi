@@ -7,6 +7,7 @@ import {
   checkCredits,
   estimateCredits,
 } from "./credits.js";
+import { creditGateResponse } from "./credit-response.js";
 
 // A long answer can stream for minutes, so the ceiling is generous; a provider
 // that stops sending is caught by the stall watchdog below instead of by a
@@ -602,23 +603,10 @@ async function persistCompletion(env, principal, conversation, query, content, m
     }
   }
 
-  if (principal.type !== "guest") {
-    await dbRequest(env, "engagera_usage_records", {
-      method: "POST",
-      prefer: "return=minimal",
-      body: {
-        user_id: principal.userId,
-        ...(principal.type === "api_key" ? { api_key_id: principal.apiKeyId } : {}),
-        model,
-        input_tokens: usage.inputTokens,
-        output_tokens: usage.outputTokens,
-        total_tokens: usage.inputTokens + usage.outputTokens,
-      },
-    }).catch(() => null);
-  }
   // Every metered answer is paid for from the account's credits. The charge
-  // uses the real token counts (or the flat image price) and is clamped to the
-  // balance still left, so it can never go below zero.
+  // writes the usage record and then the ledger charge, using the real token
+  // counts (or the flat image price), and is clamped to the balance still
+  // left, so it can never go below zero.
   await chargeForCompletion(env, principal, {
     model,
     inputTokens: usage.inputTokens,
@@ -655,26 +643,6 @@ function ownerFields(principal) {
 /** Every public failure names Engagera only — never a provider or a model. */
 function publicError(request, status, code, message, headers = {}) {
   return json(request, { error: message, code }, status, headers);
-}
-
-/**
- * A metered request only runs when the caller can pay for it. The balance
- * itself is the AfuChat Acoin balance minus Engagera spend, so the caller is
- * told exactly what they have and what the request needs.
- */
-function creditGateResponse(request, check) {
-  if (check.reason === "unavailable") {
-    return json(request, {
-      error: "Your credit balance is temporarily unavailable. Please retry shortly.",
-      code: "credits_unavailable",
-    }, 503, { "Retry-After": "5" });
-  }
-  return json(request, {
-    error: `Not enough credits for this request. You have ${check.balance.available} credits and it needs about ${check.required}. Add Acoin in AfuChat to top up, then try again.`,
-    code: "insufficient_credits",
-    balance: check.balance,
-    required: check.required,
-  }, 402);
 }
 
 const RATE_LIMIT_STATUSES = new Set([402, 429]);
@@ -1175,7 +1143,9 @@ export async function handleTranscribeRoute(request, env) {
   }
   const limited = checkAiRateLimit(request, auth.principal);
   if (limited) return limited;
-  const creditCheck = await checkCredits(env, auth.principal, CREDIT_PRICING.transcription);
+  const creditCheck = await checkCredits(env, auth.principal, CREDIT_PRICING.transcription, {
+    model: "engagera-voice",
+  });
   if (!creditCheck.ok) return creditGateResponse(request, creditCheck);
 
   const maxBytes = 25 * 1024 * 1024;
@@ -1272,11 +1242,12 @@ export async function handleToolsGenerateRoute(request, env) {
           .map((message) => typeof message?.content === "string" ? message.content : "")
           .join(" ")
       : typeof body.prompt === "string" ? body.prompt : "";
+    const modelAlias = typeof body.model === "string" ? body.model : "engagera-pro";
     const creditCheck = await checkCredits(env, auth.principal, estimateCredits({
-      model: typeof body.model === "string" ? body.model : "engagera-pro",
+      model: modelAlias,
       promptText,
       image: type === "image",
-    }));
+    }), { model: modelAlias });
     if (!creditCheck.ok) return creditGateResponse(request, creditCheck);
   }
 
@@ -1477,6 +1448,7 @@ export async function handleChatRoute(request, env) {
     env,
     principal,
     estimateCredits({ model, promptText: userText, image: imageRequested }),
+    { model },
   );
   if (!creditCheck.ok) return creditGateResponse(request, creditCheck);
   const requestedConversation = await validateConversation(request, env, principal, body.conversationId);

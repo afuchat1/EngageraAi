@@ -640,6 +640,7 @@ print(data["message"]["content"])`} />
                   { item: "Chat & tools text", price: "1 credit per 1,000 tokens (rounded up, minimum 1)" },
                   { item: "Image generation", price: "10 credits per image" },
                   { item: "Transcription", price: "2 credits per request" },
+                  { item: "Web, image, video, news & finance search", price: "1 credit per search" },
                 ].map((row) => (
                   <div key={row.item} className="flex flex-wrap gap-2 justify-between px-4 py-3 border-b border-white/[0.06] last:border-0">
                     <p className="text-sm text-white/80 font-medium">{row.item}</p>
@@ -660,7 +661,8 @@ print(data["message"]["content"])`} />
     "creditsPerThousandTokens": 1,
     "minimumPerRequest": 1,
     "imageGeneration": 10,
-    "transcription": 2
+    "transcription": 2,
+    "search": 1
   },
   "recent": [
     { "cost": 2, "charged": 2, "reason": "chat", "model": "engagera-pro" }

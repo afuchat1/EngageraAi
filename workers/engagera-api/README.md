@@ -51,13 +51,22 @@ table or balance is ever written. What a caller can use is
 `acoin − SUM(engagera_credit_ledger.charged)`.
 
 - Rate card: 1 credit = 1 Acoin, 1 credit per 1,000 tokens (rounded up, minimum 1
-  per request), 10 per image, 2 per transcription. It lives in `src/credits.js`.
+  per request), 10 per image, 2 per transcription, 1 per web/image/video/news/
+  finance search. It lives in `src/credits.js`.
 - Preflight: `checkCredits` reads `engagera_credit_summary` before any provider is
-  called and answers `402 insufficient_credits` with the balance and the required
-  amount, so an unaffordable request spends no capacity.
-- Charge: `chargeForCompletion` runs after the answer and calls
-  `engagera_charge_credits`, which takes a per-account advisory lock and clamps
-  the charge to the credits actually left, so concurrent requests cannot overspend.
+  called and answers `402 insufficient_credits` with the balance, the required
+  amount and the same `code`, so an unaffordable request spends no capacity and
+  the caller knows to top up Acoin and retry. The refused attempt is written to
+  `engagera_credit_ledger` with `charged = 0` and `reason = 'denied'`, so every
+  call is recorded even when it is stopped.
+- Charge: `chargeForCompletion` is the single place every metered endpoint
+  (chat, tools, image, transcription, search) ends up. It writes the usage record
+  to `engagera_usage_records` and then calls `engagera_charge_credits`, which
+  takes a per-account advisory lock and clamps the charge to the credits actually
+  left, so concurrent requests cannot overspend.
+- Guests and `GET /models` are not metered; typing suggestions and domain
+  resolve/probe are local work and stay free. Data routes (conversations, memory,
+  documents, usage) are storage, not AI usage, so they are not charged.
 - `GET /v1/ai/credits` returns the balance, the rate card and the last ten charges
   to both platform sessions and API keys.
 - Guests have no AfuChat account, so they stay on the existing free rate limit

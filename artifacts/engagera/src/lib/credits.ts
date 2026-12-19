@@ -16,6 +16,7 @@ export interface CreditRateCard {
   minimumPerRequest: number;
   imageGeneration: number;
   transcription: number;
+  search: number;
 }
 
 export interface CreditCharge {

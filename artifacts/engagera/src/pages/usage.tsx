@@ -116,7 +116,8 @@ export default function Usage() {
             1 credit = 1 Acoin.
             {" "}{credits?.rateCard.creditsPerThousandTokens ?? 1} credit per 1,000 tokens,
             {" "}{credits?.rateCard.imageGeneration ?? 10} per image,
-            {" "}{credits?.rateCard.transcription ?? 2} per transcription.
+            {" "}{credits?.rateCard.transcription ?? 2} per transcription,
+            {" "}{credits?.rateCard.search ?? 1} per search.
             AI requests stop when the balance runs out.
           </p>
         </div>
